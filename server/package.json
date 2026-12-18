@@ -1,0 +1,36 @@
+{
+  "name": "artha-server",
+  "version": "1.0.0",
+  "description": "Artha FOCUS-standardized multi-cloud cost anomaly & budget guardrail API server",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/slice2-utils.test.js test/slice3-anomaly.test.js",
+    "test:integration": "node --test test/slice5-api.integration.test.js",
+    "test:all": "node --test test/slice2-utils.test.js test/slice3-anomaly.test.js test/slice5-api.integration.test.js",
+    "eval:anomalies": "node scripts/eval-anomalies.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "csv-parse": "^5.6.0",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "mongoose": "^9.0.0",
+    "multer": "^2.5.0",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}
