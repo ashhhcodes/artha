@@ -164,4 +164,3 @@ sequenceDiagram
 4. **10 MB synchronous upload cap:** Very large raw billing exports (hundreds of MB) require streaming object-storage workers (v2).
 5. **Synthetic sample data:** The bundled 45-day dataset is deterministic synthetic data labeled `isSynthetic: true` — evaluation numbers do not represent production billing accuracy claims.
 6. **Trailing-window masking effect:** Unweighted rolling mean/sample-stdDev baselines absorb Day 1 of a multi-day spike into the window, dampening Day 2+ Z-scores.
-7. **Unresolved major-bump npm audit advisories (server):** See `README.md` / Slice 5 security summary for exact `csv-parse` (moderate) and `zod` (high) major-version advisories intentionally not force-bumped in v1.
