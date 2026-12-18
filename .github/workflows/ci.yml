@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  server:
+    name: Server Tests, Eval & Audit
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")' --quiet"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      MONGODB_URI: mongodb://127.0.0.1:27017/artha_ci_test
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/artha_ci_test
+      CLIENT_ORIGIN: http://localhost:5173
+      LOG_LEVEL: silent
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        run: npm ci
+
+      - name: Run unit and integration test suites
+        run: npm run test:all
+
+      - name: Run offline anomaly evaluation harness
+        run: node scripts/eval-anomalies.js
+
+      - name: Run npm security audit (high+)
+        run: npm audit --audit-level=high
+
+  client:
+    name: Client Build, Hygiene & Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Verify web hygiene files in dist/
+        run: |
+          test -f dist/robots.txt
+          test -f dist/llms.txt
+          test -f dist/.well-known/security.txt
+          test -f dist/manifest.webmanifest
+          test -f dist/favicon.svg
+
+      - name: Run npm security audit (high+)
+        run: npm audit --audit-level=high
