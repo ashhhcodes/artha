@@ -29,14 +29,14 @@ export const anomalyScanBodySchema = z
         } else {
           const trimmed = val.trim();
           if (!trimmed) {
-            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'minDollarDeltaUsd cannot be empty' });
+            ctx.addIssue({ code: 'custom', message: 'minDollarDeltaUsd cannot be empty' });
             return z.NEVER;
           }
           num = Number(trimmed);
         }
         if (!Number.isFinite(num) || num < 0 || num > 10000) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             message: 'minDollarDeltaUsd must be between 0 and 10000',
           });
           return z.NEVER;
@@ -44,7 +44,7 @@ export const anomalyScanBodySchema = z
         try {
           usdToMicros(typeof val === 'number' ? String(val) : val.trim());
         } catch (err) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: err.message });
+          ctx.addIssue({ code: 'custom', message: err.message });
           return z.NEVER;
         }
         return num;

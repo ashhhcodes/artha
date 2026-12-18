@@ -99,4 +99,35 @@ describe('csvSafety.js & focusParser.js', () => {
       ]
     );
   });
+
+  it('prevents prototype pollution from __proto__ / constructor / prototype CSV headers', () => {
+    const maliciousCsv = [
+      '__proto__,constructor,prototype,ProviderName,BillingAccountId,BillingCurrency,ChargeCategory,ChargePeriodStart,ServiceName,EffectiveCost,Tags',
+      '"{""polluted"":true}",badProto,badCtor,AWS,123456789012,USD,Usage,2026-10-01T00:00:00Z,Amazon S3,NaN_BAD,"{""env"":""prod"",""__proto__"":""x""}"',
+    ].join('\n');
+
+    const beforeKeys = Object.keys({});
+    const parsed = parseFocusBuffer(Buffer.from(maliciousCsv, 'utf8'), 'csv');
+
+    assert.equal(({}).polluted, undefined);
+    assert.deepEqual(Object.keys({}), beforeKeys);
+    assert.equal(parsed.totalRows, 1);
+    assert.equal(parsed.acceptedRecords.length, 0);
+    assert.equal(parsed.quarantinedRows.length, 1);
+    assert.equal(parsed.quarantinedRows[0].reasonCode, 'INVALID_NUMERIC_COST');
+    assert.equal(Object.prototype.hasOwnProperty.call(parsed.quarantinedRows[0].rawSample, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(parsed.quarantinedRows[0].rawSample, 'constructor'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(parsed.quarantinedRows[0].rawSample, 'prototype'), false);
+
+    // Also verify valid row with quoted __proto__/constructor CSV headers accepts cleanly with no prototype mutation
+    const validWithBadHeaders = [
+      '__proto__,constructor,prototype,ProviderName,BillingAccountId,BillingCurrency,ChargeCategory,ChargePeriodStart,ServiceName,EffectiveCost,Tags',
+      '"{""polluted"":true}",badProto,badCtor,AWS,123456789012,USD,Usage,2026-10-01T00:00:00Z,Amazon S3,10.000000,"{""env"":""prod"",""constructor"":""drop"",""__proto__"":""drop""}"',
+    ].join('\n');
+    const parsedValid = parseFocusBuffer(Buffer.from(validWithBadHeaders, 'utf8'), 'csv');
+    assert.equal(({}).polluted, undefined);
+    assert.equal(parsedValid.acceptedRecords.length, 1);
+    assert.deepEqual(parsedValid.acceptedRecords[0].tags, { env: 'prod' });
+    assert.equal(parsedValid.acceptedRecords[0].effectiveCostMicros, 10_000_000);
+  });
 });
