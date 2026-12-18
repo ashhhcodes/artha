@@ -1,0 +1,4 @@
+Contact: mailto:security@artha-finops.example
+Policy: https://github.com/artha-finops/artha/security/policy
+Preferred-Languages: en
+Expires: 2027-12-18T00:00:00Z

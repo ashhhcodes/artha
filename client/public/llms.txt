@@ -1,0 +1,20 @@
+# Artha — Multi-Cloud Cost Anomaly & Budget Guardrail Engine
+
+> Artha is a FOCUS 1.2 standardized multi-cloud billing normalization, rolling-baseline anomaly detection, and monthly budget guardrail workbench.
+
+## Scope & Architecture (v1)
+- Standardized Billing Format: FinOps FOCUS 1.2 CSV and JSON ingestion with SHA-256 content-hash idempotency and row-level quarantine.
+- Financial Precision: All monetary amounts are stored as integer micro-USD (`1 USD = 1,000,000 micros`) using pure string parsing without IEEE-754 floating-point drift.
+- Anomaly Detection: Rolling backward trailing-window Z-score using Bessel-corrected sample standard deviation (`n - 1`), explicit zero-variance guarding, and a minimum dollar-delta floor (`$10.00` default) to suppress low-spend noise.
+- Budget Guardrails: Monthly `global`, `provider`, and `service` rules with warning/critical thresholds and cooldown deduplication (`AlertEvent` partial unique index).
+- Synthetic Data Policy: Sample datasets carry `isSynthetic: true` in storage and render a `SYNTHETIC SAMPLE DATA` badge in the UI.
+
+## API Specification
+- OpenAPI 3.1 YAML: `/api/v1/openapi.yaml`
+- Interactive Swagger UI: `/api-docs`
+- Health / Readiness Probes: `/healthz`, `/readyz`
+
+## Known v1 Limitations
+- USD currency only (`UNSUPPORTED_CURRENCY_NO_FX` quarantined without FX table).
+- Unweighted rolling mean/stdDev baselines can experience masking on multi-day sustained spikes.
+- Rate limiting uses an in-memory single-process store (Redis required for multi-instance v2 scaling).
