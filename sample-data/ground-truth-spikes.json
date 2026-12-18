@@ -1,0 +1,145 @@
+{
+  "dataset": "aws-azure-focus-45d.csv",
+  "focusVersion": "1.2",
+  "isSynthetic": true,
+  "seed": 20261218,
+  "totalDays": 45,
+  "startDate": "2026-10-01T00:00:00.000Z",
+  "endDate": "2026-11-14T00:00:00.000Z",
+  "validRows": 360,
+  "malformedRowsCount": 4,
+  "totalDataRows": 364,
+  "scenarios": [
+    {
+      "id": "spike-01-obvious-nat-gateway",
+      "scenarioType": "obvious_large_spike",
+      "expectedAlert": true,
+      "providerName": "AWS",
+      "serviceName": "AWS NAT Gateway",
+      "days": [
+        22
+      ],
+      "dates": [
+        "2026-10-22T00:00:00Z"
+      ],
+      "targetMultiplier": 4.5,
+      "plantedEffectiveUsd": [
+        "188.781245"
+      ],
+      "prior7dAvgEffectiveUsd": [
+        "42.454073"
+      ],
+      "actualRatioVsPrior7d": [
+        4.446717
+      ],
+      "notes": "Single-day ~4.5x egress/NAT spike on day 22."
+    },
+    {
+      "id": "spike-02-sustained-azure-vm",
+      "scenarioType": "moderate_sustained_spike",
+      "expectedAlert": true,
+      "providerName": "Azure",
+      "serviceName": "Azure Virtual Machines",
+      "days": [
+        31,
+        32
+      ],
+      "dates": [
+        "2026-10-31T00:00:00Z",
+        "2026-11-01T00:00:00Z"
+      ],
+      "targetMultiplier": 2.2,
+      "plantedEffectiveUsd": [
+        "321.172697",
+        "320.583852"
+      ],
+      "prior7dAvgEffectiveUsd": [
+        "146.568259",
+        "171.797050"
+      ],
+      "actualRatioVsPrior7d": [
+        2.191284,
+        1.866061
+      ],
+      "notes": "Two-day sustained ~2.2x compute spike vs static base across month boundary (days 31-32); day 32 prior-7d rolling ratio drops due to day 31 entering the baseline window."
+    },
+    {
+      "id": "spike-03-subtle-rds",
+      "scenarioType": "subtle_borderline_spike",
+      "expectedAlert": true,
+      "providerName": "AWS",
+      "serviceName": "Amazon RDS",
+      "days": [
+        38
+      ],
+      "dates": [
+        "2026-11-07T00:00:00Z"
+      ],
+      "targetMultiplier": 1.55,
+      "plantedEffectiveUsd": [
+        "158.246070"
+      ],
+      "prior7dAvgEffectiveUsd": [
+        "103.054378"
+      ],
+      "actualRatioVsPrior7d": [
+        1.535559
+      ],
+      "notes": "Intentionally subtle ~1.54x (target multiplier 1.55x vs static base, actual 1.535559x vs prior 7d avg) database spend rise on day 38 for honest recall benchmarking."
+    },
+    {
+      "id": "trap-04-tiny-dollar-noise",
+      "scenarioType": "tiny_dollar_noise_trap",
+      "expectedAlert": false,
+      "providerName": "AWS",
+      "serviceName": "AWS Secrets Manager",
+      "days": [
+        27
+      ],
+      "dates": [
+        "2026-10-27T00:00:00Z"
+      ],
+      "targetMultiplier": 9,
+      "plantedEffectiveUsd": [
+        "0.449202"
+      ],
+      "prior7dAvgEffectiveUsd": [
+        "0.049749"
+      ],
+      "actualRatioVsPrior7d": [
+        9.029367
+      ],
+      "notes": "Jumps ~9x from ~$0.05 to ~$0.45 on day 27; tiny dollar delta (~$0.40) must be suppressed by dollar floor."
+    }
+  ],
+  "malformedRows": [
+    {
+      "malformedIndex": 1,
+      "csvLineNumber": 362,
+      "field": "ChargePeriodStart",
+      "reason": "MISSING_CHARGE_PERIOD_START",
+      "description": "Missing ChargePeriodStart"
+    },
+    {
+      "malformedIndex": 2,
+      "csvLineNumber": 363,
+      "field": "EffectiveCost",
+      "reason": "INVALID_NUMERIC_COST",
+      "description": "Non-numeric EffectiveCost"
+    },
+    {
+      "malformedIndex": 3,
+      "csvLineNumber": 364,
+      "field": "BillingCurrency",
+      "reason": "INVALID_CURRENCY_CODE",
+      "description": "Invalid BillingCurrency code"
+    },
+    {
+      "malformedIndex": 4,
+      "csvLineNumber": 365,
+      "field": "EffectiveCost",
+      "reason": "NEGATIVE_UNFLAGGED_USAGE_COST",
+      "description": "Negative unflagged Usage cost without ChargeClass Correction"
+    }
+  ]
+}
