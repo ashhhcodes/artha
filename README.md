@@ -18,7 +18,7 @@
 </div>
 
 > [!NOTE]
-> **Walkthrough Demo Video:** A 2–3 minute narrated walkthrough link will be added here right before final submission. No live cloud deployment is configured — Artha runs locally against self-hosted MongoDB + Express + Vite.
+> **Live Deployment:** https://artha-umber.vercel.app (frontend on Vercel; API on Render at `https://artha-api-hnuo.onrender.com`; MongoDB Atlas `M0` seeded with the synthetic 45-day AWS + Azure dataset). **Walkthrough Demo Video:** A 2–3 minute narrated walkthrough link will be added here right before final submission.
 
 ---
 
@@ -339,7 +339,7 @@ Full transcripts and exact line citations live in [docs/code0-log.md](./docs/cod
 - **Linear forecast assumptions:** `GET /api/v1/costs/forecast` assumes constant daily spend across the UTC month and excludes reserved instances, committed-use discounts, and credits.
 - **No auth / RBAC & single-process rate limiter:** Single-workspace API with in-memory `express-rate-limit` (Redis + JWT/OIDC planned for v2).
 - **USD-only, bounded caps:** Valid non-USD currencies are quarantined (`UNSUPPORTED_CURRENCY_NO_FX`); synchronous uploads cap at `10 MB` and exports cap at `10,000` rows.
-- **Local-only runtime & synthetic fixture:** No live cloud deployment is configured; bundled billing data is deterministic synthetic data (`isSynthetic: true`).
+- **Synthetic fixture & Render free-tier spin-down:** Bundled billing data is deterministic synthetic data (`isSynthetic: true`); the free-tier Render API may cold-start after periods of inactivity.
 - **Code0 `Graph` folder-grouping granularity:** Pass 2's `Modules`-mode graph (`17 nodes · 27 edges`) hides intra-folder edges (`21` internal not drawn), so new files inside existing folders do not appear as new nodes.
 - **App screenshots are v1.0 captures:** All 5 `docs/screenshots/*.png` app images predate the v1.1 UI additions (`2026-12-18`).
 
