@@ -17,7 +17,7 @@ const trustProxySchema = z
     if (typeof val === 'boolean') return val;
     if (typeof val === 'number') {
       if (Number.isInteger(val) && val >= 0) return val;
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'TRUST_PROXY number must be a non-negative integer' });
+      ctx.addIssue({ code: 'custom', message: 'TRUST_PROXY number must be a non-negative integer' });
       return z.NEVER;
     }
     const trimmed = String(val).trim().toLowerCase();
@@ -25,7 +25,7 @@ const trustProxySchema = z
     if (trimmed === 'false' || trimmed === '') return false;
     if (/^\d+$/.test(trimmed)) return Number.parseInt(trimmed, 10);
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'TRUST_PROXY must be "true", "false", or a non-negative integer hop count',
     });
     return z.NEVER;
@@ -35,7 +35,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   MONGODB_URI: z
-    .string({ required_error: 'MONGODB_URI is required' })
+    .string({
+      error: (issue) => (issue.input === undefined ? 'MONGODB_URI is required' : 'MONGODB_URI must be a string'),
+    })
     .trim()
     .min(1, 'MONGODB_URI cannot be empty')
     .refine(

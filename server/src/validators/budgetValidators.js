@@ -15,7 +15,7 @@ function parsePositiveLimitMicros(data, ctx, required) {
   if (data.limitMicros !== undefined) {
     if (!Number.isSafeInteger(data.limitMicros) || data.limitMicros <= 0) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['limitMicros'],
         message: 'limitMicros must be a positive safe integer',
       });
@@ -27,7 +27,7 @@ function parsePositiveLimitMicros(data, ctx, required) {
       const micros = usdToMicros(data.limitUsd);
       if (micros <= 0) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['limitUsd'],
           message: 'limitUsd must be greater than 0',
         });
@@ -36,7 +36,7 @@ function parsePositiveLimitMicros(data, ctx, required) {
       return micros;
     } catch (err) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['limitUsd'],
         message: err.message,
       });
@@ -60,14 +60,14 @@ function validateScopeFields(scopeType, providerName, serviceName, ctx) {
   if (scopeType === 'global') {
     if (hasProvider) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['providerName'],
         message: 'providerName must not be set when scopeType is "global"',
       });
     }
     if (hasService) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['serviceName'],
         message: 'serviceName must not be set when scopeType is "global"',
       });
@@ -75,14 +75,14 @@ function validateScopeFields(scopeType, providerName, serviceName, ctx) {
   } else if (scopeType === 'provider') {
     if (!hasProvider) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['providerName'],
         message: 'providerName is required when scopeType is "provider"',
       });
     }
     if (hasService) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['serviceName'],
         message: 'serviceName must not be set when scopeType is "provider"',
       });
@@ -90,14 +90,14 @@ function validateScopeFields(scopeType, providerName, serviceName, ctx) {
   } else if (scopeType === 'service') {
     if (!hasProvider) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['providerName'],
         message: 'providerName is required when scopeType is "service"',
       });
     }
     if (!hasService) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['serviceName'],
         message: 'serviceName is required when scopeType is "service"',
       });
@@ -171,7 +171,7 @@ export const updateBudgetBodySchema = z
   .superRefine((data, ctx) => {
     if (Object.keys(data).length === 0) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'At least one updatable budget field must be provided',
       });
       return;

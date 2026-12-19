@@ -11,7 +11,7 @@ export const utcDateFilterSchema = z
       return normalizeUtcDay(val);
     } catch (err) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: err.message,
       });
       return z.NEVER;
@@ -31,7 +31,7 @@ const baseCostFilterShape = {
 export function validateDateRange(data, ctx) {
   if (data.from && data.to && data.from.getTime() > data.to.getTime()) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['from'],
       message: '"from" date cannot be later than "to" date',
     });

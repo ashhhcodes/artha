@@ -31,8 +31,8 @@ Exact versions verified from `server/package.json`, `client/package.json`, and l
 | Runtime | Node.js (ES Modules, plain JS) | `24.14.1` (`.nvmrc`, `engines >=22.0.0`) |
 | Backend Framework | Express | `5.3.0` |
 | Database / ODM | MongoDB + Mongoose | `9.13.6` |
-| Validation | Zod | `3.25.76` |
-| Parsing / Upload | `csv-parse` / `multer` | `5.6.0` / `2.5.0` |
+| Validation | Zod | `4.6.7` |
+| Parsing / Upload | `csv-parse` / `multer` | `7.0.3` / `2.5.0` |
 | Security & Ops | `helmet`, `cors`, `express-rate-limit`, `dotenv` | `8.3.1`, `2.8.6`, `7.5.1`, `16.6.1` |
 | Logging & Docs | `pino`, `pino-http`, `swagger-ui-express`, `yaml` | `9.14.0`, `10.5.0`, `5.0.1`, `2.9.1` |
 | Testing | Node built-in `node --test` + `supertest` | `supertest 7.3.2` |
@@ -248,7 +248,7 @@ Source: [docs/eval-results.md](./docs/eval-results.md) (`npm run eval:anomalies`
 - **10 MB synchronous upload cap:** Streaming object-storage workers are planned for v2.
 - **Synthetic sample data:** Bundled data is deterministic synthetic billing data (`isSynthetic: true`).
 - **Trailing-window masking effect:** Unweighted rolling mean/sample-stdDev absorbs Day 1 of multi-day spikes.
-- **Server `npm audit` findings:** `client/` reports `0` vulnerabilities. `server/` currently reports 2 advisories whose only npm fixes are breaking major bumps: `csv-parse <7.0.2` (moderate, `GHSA-8cw4-87c7-c6xx` → `7.0.3`) and `zod <4.6.6` (high, `GHSA-mrhx-c7xc-m3w5` → `4.6.7`). Uploads are capped at `MAX_UPLOAD_MB` / `1mb` JSON and tag keys are recursively sanitized, with major upgrades deferred cleanly to avoid breaking v1 schemas.
+- **Dependency security audit:** Both `server/` (after upgrading to `zod@4.6.7` and `csv-parse@7.0.3`) and `client/` report `0 vulnerabilities` under `npm audit` and `npm audit --audit-level=high`.
 
 ### Documentation & License
 - Architecture & v1/v2 Roadmap: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
