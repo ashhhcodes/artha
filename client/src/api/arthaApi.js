@@ -1,4 +1,4 @@
-import { PROBE_BASE_URL, apiRequest } from './client.js';
+import { API_BASE_URL, ApiError, PROBE_BASE_URL, apiRequest, buildQueryString } from './client.js';
 
 export const arthaApi = {
   getReadyStatus: ({ signal } = {}) =>
@@ -52,6 +52,53 @@ export const arthaApi = {
   getCostRecords: async (params, { signal } = {}) => {
     const res = await apiRequest('/costs/records', { params, signal });
     return res.data;
+  },
+
+  getCostForecast: async (params, { signal } = {}) => {
+    const res = await apiRequest('/costs/forecast', { params, signal });
+    return res.data;
+  },
+
+  exportCosts: async (params) => {
+    const url = `${API_BASE_URL}/costs/export${buildQueryString(params)}`;
+    let res;
+    try {
+      res = await fetch(url, { method: 'GET' });
+    } catch {
+      throw new ApiError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: 'Unable to reach Artha API server for export.',
+      });
+    }
+
+    if (!res.ok) {
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+      const errObj = payload?.error;
+      throw new ApiError({
+        status: res.status,
+        code: errObj?.code || `HTTP_${res.status}`,
+        message: errObj?.message || `Export failed with HTTP ${res.status}`,
+        details: errObj?.details ?? null,
+        requestId: errObj?.requestId || res.headers.get('x-request-id') || null,
+      });
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename =
+      filenameMatch?.[1] ||
+      `artha-costs.${params?.format === 'json' ? 'json' : 'csv'}`;
+    const truncated = res.headers.get('x-export-truncated') === 'true';
+    const rowCount = Number(res.headers.get('x-export-row-count') || 0);
+
+    return { blob, filename, truncated, rowCount };
   },
 
   scanAnomalies: async (body = {}) => {

@@ -20,7 +20,7 @@ export function createApiV1Router({ ingestLimiter, upload }) {
     res.status(200).json({
       name: 'Artha API',
       version: 'v1',
-      status: 'implemented-slice-3',
+      status: 'implemented-v1.1',
       endpoints: {
         openapiYaml: '/api/v1/openapi.yaml',
         swaggerUi: '/api-docs',
@@ -33,6 +33,8 @@ export function createApiV1Router({ ingestLimiter, upload }) {
         costsTrend: '/api/v1/costs/trend',
         costsBreakdown: '/api/v1/costs/breakdown',
         costsRecords: '/api/v1/costs/records',
+        costsForecast: '/api/v1/costs/forecast',
+        costsExport: '/api/v1/costs/export',
         anomalies: '/api/v1/anomalies',
         anomaliesScan: '/api/v1/anomalies/scan',
         budgets: '/api/v1/budgets',

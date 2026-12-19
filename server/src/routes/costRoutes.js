@@ -1,8 +1,17 @@
 import { Router } from 'express';
-import { breakdown, records, summary, trend } from '../controllers/costController.js';
+import {
+  breakdown,
+  exportCosts,
+  forecast,
+  records,
+  summary,
+  trend,
+} from '../controllers/costController.js';
 import { validate } from '../middleware/validate.js';
 import {
   costBreakdownQuerySchema,
+  costExportQuerySchema,
+  costForecastQuerySchema,
   costRecordsQuerySchema,
   costSummaryQuerySchema,
   costTrendQuerySchema,
@@ -15,6 +24,8 @@ export function createCostRouter() {
   router.get('/trend', validate({ query: costTrendQuerySchema }), trend);
   router.get('/breakdown', validate({ query: costBreakdownQuerySchema }), breakdown);
   router.get('/records', validate({ query: costRecordsQuerySchema }), records);
+  router.get('/forecast', validate({ query: costForecastQuerySchema }), forecast);
+  router.get('/export', validate({ query: costExportQuerySchema }), exportCosts);
 
   return router;
 }

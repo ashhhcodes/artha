@@ -1,14 +1,59 @@
 import { formatUtcDayKey, normalizeUtcDay } from '../utils/date.js';
 import { microsToUsdString, usdToMicros } from '../utils/money.js';
 
+export const DETECTOR_CLASSIC = 'classic_zscore';
+export const DETECTOR_MAD = 'modified_zscore_mad';
+export const SUPPORTED_DETECTORS = [DETECTOR_CLASSIC, DETECTOR_MAD];
+
 export const DEFAULT_WINDOW_DAYS = 7;
 export const DEFAULT_Z_THRESHOLD = 3.0;
+export const DEFAULT_MAD_THRESHOLD = 3.5;
+export const MAD_CONSISTENCY_CONSTANT = 0.6745; // Iglewicz & Hoaglin (1993)
 export const DEFAULT_MIN_DOLLAR_DELTA_USD = 10;
 export const DEFAULT_MIN_DOLLAR_DELTA_MICROS = 10_000_000;
 export const STD_DEV_METHOD = 'sample_n_minus_1';
+export const MAD_METHOD = 'iglewicz_hoaglin_mad';
 
-export function buildAnomalyKey(providerName, serviceName, utcDate) {
-  return `${providerName}|${serviceName}|${utcDate}`;
+export function buildAnomalyKey(providerName, serviceName, utcDate, detector = DETECTOR_CLASSIC) {
+  if (detector === DETECTOR_CLASSIC) {
+    return `${providerName}|${serviceName}|${utcDate}`;
+  }
+  return `${providerName}|${serviceName}|${utcDate}|${detector}`;
+}
+
+/**
+ * Computes the exact median of a numeric array without mutating the input.
+ * For even-length arrays, returns the exact arithmetic mean of the two middle elements.
+ * @param {number[]} values
+ * @returns {number}
+ */
+export function computeMedian(values) {
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error('Cannot compute median of empty array');
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid];
+  }
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Computes median and Median Absolute Deviation (MAD) in integer micro-USD.
+ * For odd-length windows (e.g., default 7 days), both values are exact integers;
+ * for even-length windows, rounded to nearest integer micro-USD.
+ *
+ * @param {number[]} values
+ * @returns {{ medianMicros: number, madMicros: number }}
+ */
+export function computeMedianAndMadMicros(values) {
+  const rawMedian = computeMedian(values);
+  const medianMicros = Math.round(rawMedian);
+  const absDeviations = values.map((v) => Math.abs(v - rawMedian));
+  const rawMad = computeMedian(absDeviations);
+  const madMicros = Math.round(rawMad);
+  return { medianMicros, madMicros };
 }
 
 /**
@@ -54,6 +99,12 @@ function classifyZScoreSeverity(zScore) {
   return 'medium';
 }
 
+function classifyMadScoreSeverity(modZ) {
+  if (modZ >= 7.0) return 'critical';
+  if (modZ >= 5.0) return 'high';
+  return 'medium';
+}
+
 function classifyFlatBaselineSeverity(ratioVsBaseline) {
   if (ratioVsBaseline === null || ratioVsBaseline >= 3.0) return 'critical';
   if (ratioVsBaseline >= 2.0) return 'high';
@@ -62,6 +113,9 @@ function classifyFlatBaselineSeverity(ratioVsBaseline) {
 
 /**
  * Pure, deterministic, explainable rolling-baseline anomaly detector.
+ * Supports:
+ *   - 'classic_zscore' (default): sample mean + Bessel-corrected stdDev (n - 1)
+ *   - 'modified_zscore_mad': Iglewicz & Hoaglin (1993) Modified Z-Score using median + MAD
  *
  * Design & Statistical Guarantees:
  * - Zero database coupling (unit-testable and runnable offline in eval scripts).
@@ -71,12 +125,11 @@ function classifyFlatBaselineSeverity(ratioVsBaseline) {
  * - Fills missing UTC days within [globalMinDate, globalMaxDate] as $0 micro-USD
  *   so absent billing days are not silently dropped from rolling windows.
  * - Evaluates strictly backward over the prior `windowDays` UTC days (no future leakage).
- * - Uses sample standard deviation with Bessel's correction (`n - 1`).
- * - Guards `baselineSampleCount < minWindow` (`insufficient_history`) and
- *   `stdDev === 0` (`zero_variance` or explicit flat-baseline step) without NaN/Infinity.
- * - Requires BOTH `zScore >= zThreshold` AND `deltaMicros >= minDollarDeltaMicros`
- *   for standard spend-spike alerts, explicitly tracking points suppressed solely by
- *   the dollar floor.
+ * - Guards `baselineSampleCount < minWindow` (`insufficient_history`),
+ *   `stdDev === 0` (`zero_variance` or explicit flat-baseline step), and
+ *   `MAD === 0` (`zero_mad` with `skipReason: 'FLAT_BASELINE_ZERO_MAD'`).
+ * - Requires BOTH score threshold AND `deltaMicros >= minDollarDeltaMicros`
+ *   for spend-spike alerts, explicitly tracking points suppressed solely by the dollar floor.
  *
  * @param {Array<{
  *   providerName: string,
@@ -86,6 +139,7 @@ function classifyFlatBaselineSeverity(ratioVsBaseline) {
  *   isSynthetic?: boolean
  * }>} records
  * @param {{
+ *   detector?: 'classic_zscore'|'modified_zscore_mad',
  *   windowDays?: number,
  *   minWindow?: number,
  *   zThreshold?: number,
@@ -94,9 +148,17 @@ function classifyFlatBaselineSeverity(ratioVsBaseline) {
  * }} [options]
  */
 export function evaluateAnomalies(records, options = {}) {
+  const detector = options.detector ?? DETECTOR_CLASSIC;
+  if (!SUPPORTED_DETECTORS.includes(detector)) {
+    throw new Error(`Unsupported anomaly detector "${detector}"`);
+  }
+
+  const isMad = detector === DETECTOR_MAD;
   const windowDays = options.windowDays ?? DEFAULT_WINDOW_DAYS;
   const minWindow = options.minWindow ?? windowDays;
-  const zThreshold = options.zThreshold ?? DEFAULT_Z_THRESHOLD;
+  const zThreshold =
+    options.zThreshold ?? (isMad ? DEFAULT_MAD_THRESHOLD : DEFAULT_Z_THRESHOLD);
+  const methodLabel = isMad ? MAD_METHOD : STD_DEV_METHOD;
 
   let minDollarDeltaMicros;
   let minDollarDeltaUsd;
@@ -109,12 +171,13 @@ export function evaluateAnomalies(records, options = {}) {
   }
 
   const config = {
+    detector,
     windowDays,
     minWindow,
     zThreshold,
     minDollarDeltaUsd,
     minDollarDeltaMicros,
-    stdDevMethod: STD_DEV_METHOD,
+    stdDevMethod: methodLabel,
     zeroFillMissingDays: true,
   };
 
@@ -126,6 +189,7 @@ export function evaluateAnomalies(records, options = {}) {
         evaluatedPoints: 0,
         skippedColdStart: 0,
         skippedZeroVariance: 0,
+        skippedZeroMad: 0,
         suppressedByDollarFloorCount: 0,
         flaggedCount: 0,
         flaggedFlatBaselineCount: 0,
@@ -184,6 +248,7 @@ export function evaluateAnomalies(records, options = {}) {
   let evaluatedPoints = 0;
   let skippedColdStart = 0;
   let skippedZeroVariance = 0;
+  let skippedZeroMad = 0;
   let suppressedByDollarFloorCount = 0;
   let flaggedCount = 0;
   let flaggedFlatBaselineCount = 0;
@@ -199,12 +264,13 @@ export function evaluateAnomalies(records, options = {}) {
       const priorStart = Math.max(0, i - windowDays);
       const priorValues = dailyValues.slice(priorStart, i);
       const isSynthetic = series.dailySynthetic.get(utcDate) ?? series.hasSynthetic;
-      const anomalyKey = buildAnomalyKey(series.providerName, series.serviceName, utcDate);
+      const anomalyKey = buildAnomalyKey(series.providerName, series.serviceName, utcDate, detector);
 
       if (priorValues.length < minWindow) {
         skippedColdStart += 1;
         evaluations.push({
           anomalyKey,
+          detector,
           providerName: series.providerName,
           serviceName: series.serviceName,
           utcDate,
@@ -219,6 +285,155 @@ export function evaluateAnomalies(records, options = {}) {
 
       evaluatedPoints += 1;
       const n = priorValues.length;
+
+      // Iglewicz & Hoaglin (1993) Modified Z-Score (MAD) branch
+      if (isMad) {
+        const { medianMicros, madMicros } = computeMedianAndMadMicros(priorValues);
+        const deltaMicros = observedCostMicros - medianMicros;
+        const deltaPct =
+          medianMicros === 0
+            ? null
+            : Number(((deltaMicros / medianMicros) * 100).toFixed(2));
+        const ratioVsBaseline =
+          medianMicros === 0 ? null : Number((observedCostMicros / medianMicros).toFixed(4));
+
+        if (madMicros === 0) {
+          skippedZeroMad += 1;
+          evaluations.push({
+            anomalyKey,
+            detector,
+            providerName: series.providerName,
+            serviceName: series.serviceName,
+            utcDate,
+            periodStart,
+            observedCostMicros,
+            baselineMeanMicros: null,
+            baselineStdDevMicros: null,
+            baselineMedianMicros: medianMicros,
+            baselineMadMicros: 0,
+            baselineSampleCount: n,
+            zScore: null,
+            score: null,
+            isFlatBaselineStep: false,
+            deltaMicros,
+            deltaPct,
+            ratioVsBaseline,
+            classification: 'zero_mad',
+            skipReason: 'FLAT_BASELINE_ZERO_MAD',
+            flagged: false,
+          });
+          continue;
+        }
+
+        const rawModZ = (MAD_CONSISTENCY_CONSTANT * (observedCostMicros - medianMicros)) / madMicros;
+        const modZScore = Number(rawModZ.toFixed(4));
+
+        if (rawModZ > zThreshold) {
+          if (deltaMicros >= minDollarDeltaMicros) {
+            const severity = classifyMadScoreSeverity(rawModZ);
+            const reason =
+              `${series.serviceName} (${series.providerName}) spend on ${utcDate} reached ` +
+              `$${formatReasonUsd(observedCostMicros)} vs prior ${n}-day median ` +
+              `$${formatReasonUsd(medianMicros)} (MAD $${formatReasonUsd(madMicros)}, ` +
+              `Modified Z=${modZScore}, delta ${formatSignedDeltaUsd(deltaMicros)}).`;
+
+            const item = {
+              anomalyKey,
+              detector,
+              providerName: series.providerName,
+              serviceName: series.serviceName,
+              utcDate,
+              periodStart,
+              observedCostMicros,
+              baselineMeanMicros: null,
+              baselineStdDevMicros: null,
+              baselineMedianMicros: medianMicros,
+              baselineMadMicros: madMicros,
+              baselineSampleCount: n,
+              zScore: modZScore,
+              score: modZScore,
+              isFlatBaselineStep: false,
+              deltaMicros,
+              deltaPct,
+              ratioVsBaseline,
+              windowDays,
+              zThreshold,
+              minDollarDeltaMicros,
+              stdDevMethod: MAD_METHOD,
+              severity,
+              reason,
+              isSynthetic,
+              classification: 'flagged',
+              flagged: true,
+            };
+
+            flaggedCount += 1;
+            flagged.push(item);
+            evaluations.push(item);
+          } else {
+            const reason =
+              `Suppressed by $${formatReasonUsd(minDollarDeltaMicros)} dollar floor: ` +
+              `${series.serviceName} (${series.providerName}) on ${utcDate} had ` +
+              `observed $${formatReasonUsd(observedCostMicros)} vs median $${formatReasonUsd(medianMicros)} ` +
+              `(MAD $${formatReasonUsd(madMicros)}, Modified Z=${modZScore}, ` +
+              `delta ${formatSignedDeltaUsd(deltaMicros)} < $${formatReasonUsd(minDollarDeltaMicros)}).`;
+
+            const suppressedItem = {
+              anomalyKey,
+              detector,
+              providerName: series.providerName,
+              serviceName: series.serviceName,
+              utcDate,
+              periodStart,
+              observedCostMicros,
+              baselineMeanMicros: null,
+              baselineStdDevMicros: null,
+              baselineMedianMicros: medianMicros,
+              baselineMadMicros: madMicros,
+              baselineSampleCount: n,
+              zScore: modZScore,
+              score: modZScore,
+              isFlatBaselineStep: false,
+              deltaMicros,
+              deltaPct,
+              ratioVsBaseline,
+              classification: 'suppressed_dollar_floor',
+              flagged: false,
+              reason,
+            };
+
+            suppressedByDollarFloorCount += 1;
+            suppressedByDollarFloor.push(suppressedItem);
+            evaluations.push(suppressedItem);
+          }
+        } else {
+          evaluations.push({
+            anomalyKey,
+            detector,
+            providerName: series.providerName,
+            serviceName: series.serviceName,
+            utcDate,
+            periodStart,
+            observedCostMicros,
+            baselineMeanMicros: null,
+            baselineStdDevMicros: null,
+            baselineMedianMicros: medianMicros,
+            baselineMadMicros: madMicros,
+            baselineSampleCount: n,
+            zScore: modZScore,
+            score: modZScore,
+            isFlatBaselineStep: false,
+            deltaMicros,
+            deltaPct,
+            ratioVsBaseline,
+            classification: 'normal',
+            flagged: false,
+          });
+        }
+        continue;
+      }
+
+      // Classic Z-Score branch (mean + sample stdDev n-1) — unchanged v1.0 math
       const meanFloat = priorValues.reduce((sum, v) => sum + v, 0) / n;
       const baselineMeanMicros = Math.round(meanFloat);
       const sumSquaredDiffs = priorValues.reduce((sum, v) => sum + (v - meanFloat) ** 2, 0);
@@ -246,6 +461,7 @@ export function evaluateAnomalies(records, options = {}) {
 
           const item = {
             anomalyKey,
+            detector,
             providerName: series.providerName,
             serviceName: series.serviceName,
             utcDate,
@@ -253,6 +469,8 @@ export function evaluateAnomalies(records, options = {}) {
             observedCostMicros,
             baselineMeanMicros,
             baselineStdDevMicros: 0,
+            baselineMedianMicros: null,
+            baselineMadMicros: null,
             baselineSampleCount: n,
             zScore: null,
             isFlatBaselineStep: true,
@@ -278,6 +496,7 @@ export function evaluateAnomalies(records, options = {}) {
           skippedZeroVariance += 1;
           evaluations.push({
             anomalyKey,
+            detector,
             providerName: series.providerName,
             serviceName: series.serviceName,
             utcDate,
@@ -285,6 +504,8 @@ export function evaluateAnomalies(records, options = {}) {
             observedCostMicros,
             baselineMeanMicros,
             baselineStdDevMicros: 0,
+            baselineMedianMicros: null,
+            baselineMadMicros: null,
             baselineSampleCount: n,
             zScore: null,
             isFlatBaselineStep: false,
@@ -312,6 +533,7 @@ export function evaluateAnomalies(records, options = {}) {
 
           const item = {
             anomalyKey,
+            detector,
             providerName: series.providerName,
             serviceName: series.serviceName,
             utcDate,
@@ -319,6 +541,8 @@ export function evaluateAnomalies(records, options = {}) {
             observedCostMicros,
             baselineMeanMicros,
             baselineStdDevMicros,
+            baselineMedianMicros: null,
+            baselineMadMicros: null,
             baselineSampleCount: n,
             zScore,
             isFlatBaselineStep: false,
@@ -349,6 +573,7 @@ export function evaluateAnomalies(records, options = {}) {
 
           const suppressedItem = {
             anomalyKey,
+            detector,
             providerName: series.providerName,
             serviceName: series.serviceName,
             utcDate,
@@ -356,6 +581,8 @@ export function evaluateAnomalies(records, options = {}) {
             observedCostMicros,
             baselineMeanMicros,
             baselineStdDevMicros,
+            baselineMedianMicros: null,
+            baselineMadMicros: null,
             baselineSampleCount: n,
             zScore,
             isFlatBaselineStep: false,
@@ -374,6 +601,7 @@ export function evaluateAnomalies(records, options = {}) {
       } else {
         evaluations.push({
           anomalyKey,
+          detector,
           providerName: series.providerName,
           serviceName: series.serviceName,
           utcDate,
@@ -381,6 +609,8 @@ export function evaluateAnomalies(records, options = {}) {
           observedCostMicros,
           baselineMeanMicros,
           baselineStdDevMicros,
+          baselineMedianMicros: null,
+          baselineMadMicros: null,
           baselineSampleCount: n,
           zScore,
           isFlatBaselineStep: false,
@@ -401,6 +631,7 @@ export function evaluateAnomalies(records, options = {}) {
       evaluatedPoints,
       skippedColdStart,
       skippedZeroVariance,
+      skippedZeroMad,
       suppressedByDollarFloorCount,
       flaggedCount,
       flaggedFlatBaselineCount,

@@ -116,12 +116,11 @@ components:
       required:
         - id
         - anomalyKey
+        - detector
         - providerName
         - serviceName
         - utcDate
         - observedCostMicros
-        - baselineMeanMicros
-        - baselineStdDevMicros
         - baselineSampleCount
         - deltaMicros
         - stdDevMethod
@@ -133,6 +132,9 @@ components:
           type: string
         anomalyKey:
           type: string
+        detector:
+          type: string
+          enum: [classic_zscore, modified_zscore_mad]
         providerName:
           type: string
         serviceName:
@@ -148,15 +150,34 @@ components:
           type: number
         baselineMeanMicros:
           type: integer
+          nullable: true
         baselineMeanUsd:
           type: number
+          nullable: true
         baselineStdDevMicros:
           type: integer
+          nullable: true
         baselineStdDevUsd:
           type: number
+          nullable: true
+        baselineMedianMicros:
+          type: integer
+          nullable: true
+        baselineMedianUsd:
+          type: number
+          nullable: true
+        baselineMadMicros:
+          type: integer
+          nullable: true
+        baselineMadUsd:
+          type: number
+          nullable: true
         baselineSampleCount:
           type: integer
         zScore:
+          type: number
+          nullable: true
+        score:
           type: number
           nullable: true
         isFlatBaselineStep:
@@ -179,7 +200,7 @@ components:
           type: integer
         stdDevMethod:
           type: string
-          enum: [sample_n_minus_1]
+          enum: [sample_n_minus_1, iglewicz_hoaglin_mad]
         severity:
           type: string
           enum: [medium, high, critical]
@@ -596,6 +617,88 @@ paths:
           description: Paginated FOCUS cost records
         '400':
           description: Invalid query parameters
+  /api/v1/costs/forecast:
+    get:
+      tags: [Costs]
+      summary: End-of-Month (EOM) linear run-rate cost forecast
+      parameters:
+        - name: month
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+          description: Target UTC billing month (defaults to latest month present in CostRecord).
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/Service'
+        - name: budgetRuleId
+          in: query
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
+      responses:
+        '200':
+          description: Linear run-rate EOM forecast in micro-USD with partial-month disclaimer
+        '400':
+          description: Invalid query parameters
+        '404':
+          description: Referenced budget rule not found
+  /api/v1/costs/export:
+    get:
+      tags: [Costs]
+      summary: Export filtered FOCUS cost records as formula-safe CSV or JSON (max 10,000 rows)
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [csv, json]
+            default: csv
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - name: startDate
+          in: query
+          schema:
+            type: string
+          description: Optional alias for "from".
+        - name: endDate
+          in: query
+          schema:
+            type: string
+          description: Optional alias for "to".
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/Service'
+        - $ref: '#/components/parameters/Region'
+        - $ref: '#/components/parameters/ChargeCategory'
+        - $ref: '#/components/parameters/BatchId'
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [chargePeriodStart, effectiveCostMicros, billedCostMicros, serviceName, providerName]
+            default: chargePeriodStart
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Attachment download with X-Content-Type-Options nosniff and truncation headers
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Invalid export query parameters
   /api/v1/anomalies/scan:
     post:
       tags: [Anomalies]
@@ -607,6 +710,10 @@ paths:
             schema:
               type: object
               properties:
+                detector:
+                  type: string
+                  enum: [classic_zscore, modified_zscore_mad]
+                  default: classic_zscore
                 windowDays:
                   type: integer
                   minimum: 3
@@ -615,8 +722,8 @@ paths:
                 zThreshold:
                   type: number
                   minimum: 1.5
-                  maximum: 6.0
-                  default: 3.0
+                  maximum: 10.0
+                  description: Defaults to 3.0 for classic_zscore and 3.5 for modified_zscore_mad.
                 minDollarDeltaUsd:
                   type: number
                   minimum: 0
@@ -632,6 +739,12 @@ paths:
       tags: [Anomalies]
       summary: List persisted anomalies with filtering and pagination
       parameters:
+        - name: detector
+          in: query
+          schema:
+            type: string
+            enum: [classic_zscore, modified_zscore_mad]
+            default: classic_zscore
         - name: status
           in: query
           schema:
@@ -889,6 +1002,12 @@ paths:
       tags: [Alerts]
       summary: List budget alert events
       parameters:
+        - name: detector
+          in: query
+          schema:
+            type: string
+            enum: [classic_zscore, modified_zscore_mad]
+            default: classic_zscore
         - name: status
           in: query
           schema:
