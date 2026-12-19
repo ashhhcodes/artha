@@ -1,13 +1,22 @@
 import { Anomaly } from '../models/Anomaly.js';
 import { CostRecord } from '../models/CostRecord.js';
-import { evaluateAnomalies } from './anomalyMath.js';
+import { DETECTOR_CLASSIC, evaluateAnomalies } from './anomalyMath.js';
 import { AppError } from '../utils/errors.js';
 import { microsToUsdNumber, microsToUsdString } from '../utils/money.js';
+
+function optMicrosUsdNumber(micros) {
+  return micros === null || micros === undefined ? null : microsToUsdNumber(micros);
+}
+
+function optMicrosUsdString(micros) {
+  return micros === null || micros === undefined ? null : microsToUsdString(micros);
+}
 
 function mapAnomalyDto(doc) {
   return {
     id: doc._id.toString(),
     anomalyKey: doc.anomalyKey,
+    detector: doc.detector || DETECTOR_CLASSIC,
     providerName: doc.providerName,
     serviceName: doc.serviceName,
     utcDate: doc.utcDate,
@@ -15,14 +24,21 @@ function mapAnomalyDto(doc) {
     observedCostMicros: doc.observedCostMicros,
     observedCostUsd: microsToUsdNumber(doc.observedCostMicros),
     observedCostUsdFormatted: microsToUsdString(doc.observedCostMicros),
-    baselineMeanMicros: doc.baselineMeanMicros,
-    baselineMeanUsd: microsToUsdNumber(doc.baselineMeanMicros),
-    baselineMeanUsdFormatted: microsToUsdString(doc.baselineMeanMicros),
-    baselineStdDevMicros: doc.baselineStdDevMicros,
-    baselineStdDevUsd: microsToUsdNumber(doc.baselineStdDevMicros),
-    baselineStdDevUsdFormatted: microsToUsdString(doc.baselineStdDevMicros),
+    baselineMeanMicros: doc.baselineMeanMicros ?? null,
+    baselineMeanUsd: optMicrosUsdNumber(doc.baselineMeanMicros),
+    baselineMeanUsdFormatted: optMicrosUsdString(doc.baselineMeanMicros),
+    baselineStdDevMicros: doc.baselineStdDevMicros ?? null,
+    baselineStdDevUsd: optMicrosUsdNumber(doc.baselineStdDevMicros),
+    baselineStdDevUsdFormatted: optMicrosUsdString(doc.baselineStdDevMicros),
+    baselineMedianMicros: doc.baselineMedianMicros ?? null,
+    baselineMedianUsd: optMicrosUsdNumber(doc.baselineMedianMicros),
+    baselineMedianUsdFormatted: optMicrosUsdString(doc.baselineMedianMicros),
+    baselineMadMicros: doc.baselineMadMicros ?? null,
+    baselineMadUsd: optMicrosUsdNumber(doc.baselineMadMicros),
+    baselineMadUsdFormatted: optMicrosUsdString(doc.baselineMadMicros),
     baselineSampleCount: doc.baselineSampleCount,
     zScore: doc.zScore,
+    score: doc.zScore,
     isFlatBaselineStep: doc.isFlatBaselineStep,
     deltaMicros: doc.deltaMicros,
     deltaUsd: microsToUsdNumber(doc.deltaMicros),
@@ -48,16 +64,22 @@ function mapAnomalyDto(doc) {
 function mapSuppressedSample(item) {
   return {
     anomalyKey: item.anomalyKey,
+    detector: item.detector || DETECTOR_CLASSIC,
     providerName: item.providerName,
     serviceName: item.serviceName,
     utcDate: item.utcDate,
     observedCostMicros: item.observedCostMicros,
     observedCostUsd: microsToUsdNumber(item.observedCostMicros),
-    baselineMeanMicros: item.baselineMeanMicros,
-    baselineMeanUsd: microsToUsdNumber(item.baselineMeanMicros),
-    baselineStdDevMicros: item.baselineStdDevMicros,
-    baselineStdDevUsd: microsToUsdNumber(item.baselineStdDevMicros),
+    baselineMeanMicros: item.baselineMeanMicros ?? null,
+    baselineMeanUsd: optMicrosUsdNumber(item.baselineMeanMicros),
+    baselineStdDevMicros: item.baselineStdDevMicros ?? null,
+    baselineStdDevUsd: optMicrosUsdNumber(item.baselineStdDevMicros),
+    baselineMedianMicros: item.baselineMedianMicros ?? null,
+    baselineMedianUsd: optMicrosUsdNumber(item.baselineMedianMicros),
+    baselineMadMicros: item.baselineMadMicros ?? null,
+    baselineMadUsd: optMicrosUsdNumber(item.baselineMadMicros),
     zScore: item.zScore,
+    score: item.zScore,
     deltaMicros: item.deltaMicros,
     deltaUsd: microsToUsdNumber(item.deltaMicros),
     ratioVsBaseline: item.ratioVsBaseline,
@@ -68,9 +90,14 @@ function mapSuppressedSample(item) {
 /**
  * Scans aggregated daily service spend in MongoDB using the pure rolling-baseline
  * anomaly detector and upserts flagged anomalies while preserving human triage
- * status and notes. Never deletes dismissed or acknowledged records.
+ * status and notes. Each detector persists independently without overwriting the other.
  */
-export async function scanAndPersistAnomalies({ windowDays, zThreshold, minDollarDeltaUsd }) {
+export async function scanAndPersistAnomalies({
+  detector = DETECTOR_CLASSIC,
+  windowDays,
+  zThreshold,
+  minDollarDeltaUsd,
+}) {
   const dailyRecords = await CostRecord.aggregate([
     {
       $group: {
@@ -96,6 +123,7 @@ export async function scanAndPersistAnomalies({ windowDays, zThreshold, minDolla
   ]);
 
   const evalResult = evaluateAnomalies(dailyRecords, {
+    detector,
     windowDays,
     zThreshold,
     minDollarDeltaUsd,
@@ -126,13 +154,16 @@ export async function scanAndPersistAnomalies({ windowDays, zThreshold, minDolla
         filter: { anomalyKey: item.anomalyKey },
         update: {
           $set: {
+            detector: item.detector,
             providerName: item.providerName,
             serviceName: item.serviceName,
             utcDate: item.utcDate,
             periodStart: item.periodStart,
             observedCostMicros: item.observedCostMicros,
-            baselineMeanMicros: item.baselineMeanMicros,
-            baselineStdDevMicros: item.baselineStdDevMicros,
+            baselineMeanMicros: item.baselineMeanMicros ?? null,
+            baselineStdDevMicros: item.baselineStdDevMicros ?? null,
+            baselineMedianMicros: item.baselineMedianMicros ?? null,
+            baselineMadMicros: item.baselineMadMicros ?? null,
             baselineSampleCount: item.baselineSampleCount,
             zScore: item.zScore,
             isFlatBaselineStep: item.isFlatBaselineStep,
@@ -180,7 +211,11 @@ export async function scanAndPersistAnomalies({ windowDays, zThreshold, minDolla
 }
 
 export async function listAnomalies(filters) {
-  const match = {};
+  const detector = filters.detector || DETECTOR_CLASSIC;
+  const match =
+    detector === DETECTOR_CLASSIC
+      ? { $or: [{ detector: DETECTOR_CLASSIC }, { detector: { $exists: false } }] }
+      : { detector };
 
   if (filters.status) match.status = filters.status;
   if (filters.severity) match.severity = filters.severity;
@@ -205,6 +240,7 @@ export async function listAnomalies(filters) {
   ]);
 
   return {
+    detector,
     items: items.map(mapAnomalyDto),
     pagination: {
       page: filters.page,
@@ -232,7 +268,7 @@ export async function updateAnomalyStatus(id, { status, note }) {
   const doc = await Anomaly.findByIdAndUpdate(
     id,
     { $set: updateFields },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   ).lean();
 
   if (!doc) {

@@ -2,9 +2,12 @@ import { z } from 'zod';
 import { objectIdSchema } from './batchValidators.js';
 import { utcDateFilterSchema, validateDateRange } from './costValidators.js';
 import {
+  DEFAULT_MAD_THRESHOLD,
   DEFAULT_MIN_DOLLAR_DELTA_USD,
   DEFAULT_WINDOW_DAYS,
   DEFAULT_Z_THRESHOLD,
+  DETECTOR_CLASSIC,
+  DETECTOR_MAD,
 } from '../services/anomalyMath.js';
 import { usdToMicros } from '../utils/money.js';
 
@@ -14,10 +17,13 @@ export const anomalyIdParamSchema = z
   })
   .strict();
 
+export const detectorEnumSchema = z.enum([DETECTOR_CLASSIC, DETECTOR_MAD]);
+
 export const anomalyScanBodySchema = z
   .object({
+    detector: detectorEnumSchema.default(DETECTOR_CLASSIC),
     windowDays: z.coerce.number().int().min(3).max(30).default(DEFAULT_WINDOW_DAYS),
-    zThreshold: z.coerce.number().min(1.5).max(6.0).default(DEFAULT_Z_THRESHOLD),
+    zThreshold: z.coerce.number().min(1.5).max(10.0).optional(),
     minDollarDeltaUsd: z
       .union([z.string(), z.number()])
       .optional()
@@ -50,10 +56,17 @@ export const anomalyScanBodySchema = z
         return num;
       }),
   })
-  .strict();
+  .strict()
+  .transform((data) => ({
+    ...data,
+    zThreshold:
+      data.zThreshold ??
+      (data.detector === DETECTOR_MAD ? DEFAULT_MAD_THRESHOLD : DEFAULT_Z_THRESHOLD),
+  }));
 
 export const listAnomaliesQuerySchema = z
   .object({
+    detector: detectorEnumSchema.default(DETECTOR_CLASSIC),
     status: z.enum(['open', 'acknowledged', 'dismissed']).optional(),
     severity: z.enum(['medium', 'high', 'critical']).optional(),
     provider: z.string().trim().min(1).max(80).optional(),
