@@ -10,9 +10,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/slice2-utils.test.js test/slice3-anomaly.test.js",
-    "test:integration": "node --test test/slice5-api.integration.test.js",
-    "test:all": "node --test test/slice2-utils.test.js test/slice3-anomaly.test.js test/slice5-api.integration.test.js",
+    "test": "node --test test/slice2-utils.test.js test/slice3-anomaly.test.js test/slice6-v1.1.test.js",
+    "test:integration": "node --test --test-concurrency=1 test/slice5-api.integration.test.js test/slice6-v1.1.integration.test.js",
+    "test:all": "node --test --test-concurrency=1 test/slice2-utils.test.js test/slice3-anomaly.test.js test/slice6-v1.1.test.js test/slice5-api.integration.test.js test/slice6-v1.1.integration.test.js",
     "eval:anomalies": "node scripts/eval-anomalies.js"
   },
   "dependencies": {
