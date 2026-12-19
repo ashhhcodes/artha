@@ -37,18 +37,24 @@
 
 ---
 
-## Entry 4 — [TODO_FILL_TITLE]
-- **Task & Context:** `[TODO_FILL_FROM_REAL_CODE0_SESSION]`
-- **How Code0 Helped:** `[TODO_FILL]`
-- **What I Independently Verified:** `[TODO_FILL]`
-- **Final Outcome:** `[TODO_FILL]`
-- **Screenshot Ref:** `[TODO_OPTIONAL]`
+## Entry 4 — Git Tree & Module Graph (Pass 2 — v1.1 Merge & Topology)
+- **Task & Context:** Inspected the `Git Tree` and `Graph` views (`Modules` / folder-grouping mode) in Frigga Code0 on `main` after merging Artha v1.1 (PR #2).
+- **How Code0 Helped:**
+  - `Git Tree` visually showed `main` at `12e51be` (`docs: sync README and ARCHITECTURE with Artha v1.1`) above merge commit `de5d3e2` (`Merge pull request #2 from ashhhcodes/feat/v1.1-mad-forecast-export`) and all 6 PR #2 commits (`203ba9b`, `b18761c`, `13cb6e8`, `5ad8806`, `bfb27cd`, `81c1b48`), plus `b42c084` (Pass 1 docs) and PR #1 (`cfc3509`).
+  - `Graph` (`Modules` mode, `grouping folders`) reported `17 nodes · 27 edges · 1 unconnected hidden · 21 internal to a single node (not drawn) · no service-to-service edges found, so repositories appear as separate clusters` — `10` green `server` folder nodes and `7` blue `client` folder nodes with zero cross-cluster edges.
+- **What I Independently Verified:** Confirmed commit hashes and order with `git log -n 8 --oneline`. The folder-level count stayed `17 nodes · 27 edges` (unchanged from Pass 1 Entry 3) because v1.1 added new files inside *existing* folders (e.g., `server/src/utils/forecastMath.js`) rather than introducing new top-level/sub-folder modules; the internal-to-a-single-node edge count increased from `20` (Pass 1) to `21` (Pass 2).
+- **Final Outcome:** Accepted as an honest read-only topology check confirming clean `server` vs. `client` folder boundaries after v1.1; no code changes required.
+- **Screenshot Ref:** `docs/screenshots/code0-pass2-git-tree.png`, `docs/screenshots/code0-pass2-graph.png`
 
 ---
 
-## Entry 5 — [TODO_FILL_TITLE]
-- **Task & Context:** `[TODO_FILL_FROM_REAL_CODE0_SESSION]`
-- **How Code0 Helped:** `[TODO_FILL]`
-- **What I Independently Verified:** `[TODO_FILL]`
-- **Final Outcome:** `[TODO_FILL]`
-- **Screenshot Ref:** `[TODO_OPTIONAL]`
+## Entry 5 — Redundant API Calls & Rate-Limit Audit (Pass 2 — Chat)
+- **Task & Context:** Used Frigga Code0 `Chat` (`AI Provider: OpenRouter`, `Model: Auto (free)`, `Agent: Code-Zero`, `3m 40s · 416k tokens · 26 tools`) read-only to trace duplicate requests (`getCostSummary`, `listAnomalies`, `/readyz`) and rate-limit behavior contributing to HTTP `429` errors during local dev/testing.
+- **How Code0 Helped:** Highlighted a genuine redundant pattern around `getCostSummary({})` being fetched independently on mount by `AppShell` and pages when filters are empty, and flagged `OverviewPage` firing two `listAnomalies` calls and dev-mode request volume.
+- **What I Independently Verified (Code0 claims vs. actual source code):**
+  - **Fix 1 (`getCostSummary` duplication) — PARTIAL / TRUE root cause:** `AppShell.jsx:25` fetches `arthaApi.getCostSummary({})` on mount but discarded everything except 4 `globalMeta` fields (`AppShell.jsx:13-18, 33-38`). Meanwhile `OverviewPage.jsx:113-116`, `AnomaliesPage.jsx:105-108`, `BudgetsPage.jsx:61-64`, and `LedgerPage.jsx:81-84` each re-fetched `getCostSummary({})` independently, and `OverviewPage.jsx:186, 193` called both `summaryQuery.refetch()` and `refreshGlobalMeta()` inside `refetchAll()`. Separately, `<StrictMode>` (`client/src/main.jsx:13-17`) double-mounts effects in dev; `useApiQuery.js:51-58` aborts the first call, whereas `AppShell.jsx:21-47` lacked an `AbortController`. Also confirmed `healthController.js:23-27` returns `{ status: 'ready', mongodb: 'connected', ... }`, so `AppShell.jsx:29` (`readyRes.value?.status === 'ready'`) is **TRUE**.
+  - **Fix 2 (merge `openAnomaliesQuery` & `recentAnomaliesQuery`) — FALSE / BUGGY snippet:** Code0 proposed replacing both `OverviewPage.jsx:142-166` queries with a single `arthaApi.listAnomalies({ status: 'open', limit: 100, sortBy: 'utcDate', sortOrder: 'desc' })`. That drops `from`/`to`/`provider` filters (`OverviewPage.jsx:156-158`) and restricts the **Recent Flagged Anomalies** table (`OverviewPage.jsx:771-800`) and chart markers (`OverviewPage.jsx:210-219`) to `open` only, silently hiding `acknowledged` and `dismissed` anomalies. Left both queries separate.
+  - **Fix 3 (exempt `/healthz` and `/readyz` from rate limiter) — FALSE premise & BROKEN snippet:** `/healthz` and `/readyz` are **already** mounted outside `apiLimiter` — `app.use(createHealthRouter())` is at `server/src/app.js:74`, before `app.use('/api/v1', apiLimiter, ...)` at `server/src/app.js:82` (`healthRoutes.js:1-9`, `healthController.js:1-35`). Code0's snippet also referenced unimported `Router`, `healthz`, and `readyz`, never mounted `healthRouter`, re-applied already-global `requestIdMiddleware`/`httpLoggerMiddleware` (`server/src/app.js:29-30`), placed `errorHandler` before `notFoundHandler`, and mounted `notFoundHandler` directly on `/healthz` and `/readyz` (breaking probes with `404`). Left server files untouched.
+  - **Env / rate-limit defaults check:** Confirmed `RATE_LIMIT_WINDOW_MS=900000`, `RATE_LIMIT_MAX=120`, and `INGEST_RATE_LIMIT_MAX=15` match between `server/src/config/env.js:62-64` and `server/.env.example:7-9` (no defaults weakened).
+- **Final Outcome:** Rejected Code0's Fix 2 and Fix 3 verbatim. Applied only the minimal safe deduplication on branch `fix/dedupe-api-fetches`: `AppShell.jsx` now stores full `globalSummary` (with `AbortController` cleanup for StrictMode dev), `OverviewPage.jsx` runs `summaryQuery` only when `hasActiveFilters` is `true` (otherwise reading `globalSummary`), and `AnomaliesPage.jsx`, `BudgetsPage.jsx`, and `LedgerPage.jsx` read `providers`/`services`/`dateRangeEnd` from `globalSummary` via `useOutletContext()`. Verification: `client` `npm run build` passed (`0` high/critical audit issues); `server` `npm run test:all` passed `43/43` tests (`0` Mongoose deprecation warnings). *(Pending user review before commit.)*
+- **Screenshot Ref:** `docs/screenshots/code0-pass2-chat.png`

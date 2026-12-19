@@ -30,7 +30,7 @@ import { Pagination } from '../components/common/Pagination.jsx';
 
 export function AnomaliesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { refreshGlobalMeta } = useOutletContext();
+  const { globalSummary, refreshGlobalMeta } = useOutletContext();
 
   const [detector, setDetector] = useState(DEFAULT_ANOMALY_SCAN_CONFIG.detector);
   const [scanForm, setScanForm] = useState({
@@ -100,11 +100,6 @@ export function AnomaliesPage() {
   const anomaliesQuery = useApiQuery(
     ({ signal }) => arthaApi.listAnomalies(queryParams, { signal }),
     [JSON.stringify(queryParams)]
-  );
-
-  const summaryQuery = useApiQuery(
-    ({ signal }) => arthaApi.getCostSummary({}, { signal }),
-    []
   );
 
   const selectedIdFromUrl = searchParams.get('selected');
@@ -188,8 +183,8 @@ export function AnomaliesPage() {
 
   const items = anomaliesQuery.data?.items || [];
   const pagination = anomaliesQuery.data?.pagination;
-  const knownProviders = summaryQuery.data?.providers || [];
-  const knownServices = summaryQuery.data?.services || [];
+  const knownProviders = globalSummary?.providers || [];
+  const knownServices = globalSummary?.services || [];
 
   const selectedIsMad = selectedAnomaly?.detector === 'modified_zscore_mad';
   const comparisonData = selectedAnomaly

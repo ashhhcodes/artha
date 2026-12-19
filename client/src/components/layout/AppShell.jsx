@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar.jsx';
 import { TopBar } from './TopBar.jsx';
@@ -10,6 +10,9 @@ export function AppShell() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [apiState, setApiState] = useState({ checked: false, connected: false });
+  const [globalSummary, setGlobalSummary] = useState(null);
+  const [globalSummaryLoading, setGlobalSummaryLoading] = useState(true);
+  const [globalSummaryError, setGlobalSummaryError] = useState(null);
   const [globalMeta, setGlobalMeta] = useState({
     hasSyntheticData: false,
     dateRangeStart: null,
@@ -17,33 +20,72 @@ export function AppShell() {
     recordCount: 0,
   });
   const [filterDateLabel, setFilterDateLabel] = useState(null);
+  const abortRef = useRef(null);
+  const requestSeqRef = useRef(0);
+  const hasLoadedSummaryRef = useRef(false);
 
   const refreshGlobalMeta = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++requestSeqRef.current;
+
+    if (!hasLoadedSummaryRef.current) {
+      setGlobalSummaryLoading(true);
+    }
+
     try {
       const [readyRes, summaryRes] = await Promise.allSettled([
-        arthaApi.getReadyStatus(),
-        arthaApi.getCostSummary({}),
+        arthaApi.getReadyStatus({ signal: controller.signal }),
+        arthaApi.getCostSummary({}, { signal: controller.signal }),
       ]);
+
+      if (controller.signal.aborted || seq !== requestSeqRef.current) {
+        return;
+      }
 
       const readyOk =
         readyRes.status === 'fulfilled' && readyRes.value?.status === 'ready';
       setApiState({ checked: true, connected: readyOk });
 
       if (summaryRes.status === 'fulfilled' && summaryRes.value) {
+        hasLoadedSummaryRef.current = true;
+        setGlobalSummary(summaryRes.value);
+        setGlobalSummaryError(null);
+        setGlobalSummaryLoading(false);
         setGlobalMeta({
           hasSyntheticData: Boolean(summaryRes.value.hasSyntheticData),
           dateRangeStart: summaryRes.value.dateRangeStart,
           dateRangeEnd: summaryRes.value.dateRangeEnd,
           recordCount: summaryRes.value.recordCount ?? 0,
         });
+      } else if (summaryRes.status === 'rejected') {
+        if (summaryRes.reason?.name !== 'AbortError') {
+          setGlobalSummaryError(summaryRes.reason);
+          setGlobalSummaryLoading(false);
+        }
       }
-    } catch {
-      setApiState({ checked: true, connected: false });
+    } catch (err) {
+      if (controller.signal.aborted || err?.name === 'AbortError') {
+        return;
+      }
+      if (seq === requestSeqRef.current) {
+        setApiState({ checked: true, connected: false });
+        setGlobalSummaryError(err);
+        setGlobalSummaryLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     refreshGlobalMeta();
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
   }, [refreshGlobalMeta]);
 
   useEffect(() => {
@@ -75,6 +117,9 @@ export function AppShell() {
           <Outlet
             context={{
               globalMeta,
+              globalSummary,
+              globalSummaryLoading,
+              globalSummaryError,
               refreshGlobalMeta,
               setFilterDateLabel,
             }}

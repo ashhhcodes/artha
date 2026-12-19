@@ -30,7 +30,7 @@ const EMPTY_FORM = {
 };
 
 export function BudgetsPage() {
-  const { globalMeta } = useOutletContext();
+  const { globalMeta, globalSummary } = useOutletContext();
 
   const [yearMonth, setYearMonth] = useState('');
   const [yearMonthInitialized, setYearMonthInitialized] = useState(false);
@@ -58,19 +58,14 @@ export function BudgetsPage() {
   const [updatingAlertId, setUpdatingAlertId] = useState(null);
   const [alertActionError, setAlertActionError] = useState(null);
 
-  const summaryQuery = useApiQuery(
-    ({ signal }) => arthaApi.getCostSummary({}, { signal }),
-    []
-  );
-
   useEffect(() => {
     if (yearMonthInitialized) return;
-    const endIso = summaryQuery.data?.dateRangeEnd || globalMeta?.dateRangeEnd;
+    const endIso = globalSummary?.dateRangeEnd || globalMeta?.dateRangeEnd;
     if (endIso) {
       setYearMonth(formatUtcDate(endIso).slice(0, 7));
       setYearMonthInitialized(true);
     }
-  }, [yearMonthInitialized, summaryQuery.data, globalMeta]);
+  }, [yearMonthInitialized, globalSummary, globalMeta]);
 
   const validMonthRange = useMemo(() => {
     const days = getCalendarDaysInMonth(yearMonth);
@@ -249,8 +244,8 @@ export function BudgetsPage() {
   const rules = budgetsQuery.data?.items || [];
   const alerts = alertsQuery.data?.items || [];
   const alertsPagination = alertsQuery.data?.pagination;
-  const knownProviders = summaryQuery.data?.providers || [];
-  const knownServices = summaryQuery.data?.services || [];
+  const knownProviders = globalSummary?.providers || [];
+  const knownServices = globalSummary?.services || [];
 
   const coverageSeries = monthCoverageQuery.data?.series || [];
   const ingestedDaysCount = coverageSeries.length;
