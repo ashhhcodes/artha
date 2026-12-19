@@ -23,7 +23,7 @@ const SORTABLE_COLUMNS = [
 export function LedgerPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { setFilterDateLabel } = useOutletContext();
+  const { globalSummary, setFilterDateLabel } = useOutletContext();
 
   const initialBatchId = searchParams.get('batchId') || '';
 
@@ -77,11 +77,6 @@ export function LedgerPage() {
     if (debouncedSearch) out.search = debouncedSearch;
     return out;
   }, [filters, debouncedSearch]);
-
-  const summaryQuery = useApiQuery(
-    ({ signal }) => arthaApi.getCostSummary({}, { signal }),
-    []
-  );
 
   const recordsQuery = useApiQuery(
     ({ signal }) => arthaApi.getCostRecords(queryParams, { signal }),
@@ -156,8 +151,8 @@ export function LedgerPage() {
 
   const items = recordsQuery.data?.items || [];
   const pagination = recordsQuery.data?.pagination;
-  const knownProviders = summaryQuery.data?.providers || [];
-  const knownServices = summaryQuery.data?.services || [];
+  const knownProviders = globalSummary?.providers || [];
+  const knownServices = globalSummary?.services || [];
 
   const hasFilters = Boolean(
     filters.from ||

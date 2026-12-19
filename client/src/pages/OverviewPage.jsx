@@ -75,7 +75,13 @@ function SpendTooltip({ active, payload, label, anomaliesByDate, trendMode }) {
 
 export function OverviewPage() {
   const navigate = useNavigate();
-  const { refreshGlobalMeta, setFilterDateLabel } = useOutletContext();
+  const {
+    globalSummary,
+    globalSummaryLoading,
+    globalSummaryError,
+    refreshGlobalMeta,
+    setFilterDateLabel,
+  } = useOutletContext();
 
   const [filters, setFilters] = useState({
     from: '',
@@ -112,8 +118,13 @@ export function OverviewPage() {
 
   const summaryQuery = useApiQuery(
     ({ signal }) => arthaApi.getCostSummary(activeCostFilters, { signal }),
-    [JSON.stringify(activeCostFilters)]
+    [JSON.stringify(activeCostFilters)],
+    { enabled: hasActiveFilters }
   );
+
+  const summary = hasActiveFilters ? summaryQuery.data : globalSummary;
+  const summaryLoading = hasActiveFilters ? summaryQuery.loading : globalSummaryLoading;
+  const summaryError = hasActiveFilters ? summaryQuery.error : globalSummaryError;
 
   const trendQuery = useApiQuery(
     ({ signal }) =>
@@ -177,13 +188,15 @@ export function OverviewPage() {
   );
 
   useEffect(() => {
-    if (!filters.provider && summaryQuery.data?.providers?.length) {
-      setKnownProviders(summaryQuery.data.providers);
+    if (!filters.provider && summary?.providers?.length) {
+      setKnownProviders(summary.providers);
     }
-  }, [filters.provider, summaryQuery.data]);
+  }, [filters.provider, summary]);
 
   const refetchAll = () => {
-    summaryQuery.refetch();
+    if (hasActiveFilters) {
+      summaryQuery.refetch();
+    }
     trendQuery.refetch();
     breakdownQuery.refetch();
     openAnomaliesQuery.refetch();
@@ -271,11 +284,10 @@ export function OverviewPage() {
     });
   }, [trendQuery.data, trendMode, anomaliesByDate, providerKeys]);
 
-  const summary = summaryQuery.data;
   const isEmptyWorkspace =
-    !summaryQuery.loading && summary && summary.recordCount === 0 && !hasActiveFilters;
+    !summaryLoading && summary && summary.recordCount === 0 && !hasActiveFilters;
 
-  if (summaryQuery.loading && !summary) {
+  if (summaryLoading && !summary) {
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -288,8 +300,8 @@ export function OverviewPage() {
     );
   }
 
-  if (summaryQuery.error) {
-    return <ErrorBanner error={summaryQuery.error} onRetry={refetchAll} />;
+  if (summaryError) {
+    return <ErrorBanner error={summaryError} onRetry={refetchAll} />;
   }
 
   if (isEmptyWorkspace) {
