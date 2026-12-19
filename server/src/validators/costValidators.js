@@ -78,3 +78,45 @@ export const costRecordsQuerySchema = z
   })
   .strict()
   .superRefine(validateDateRange);
+
+export const costForecastQuerySchema = z
+  .object({
+    month: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must follow YYYY-MM format')
+      .optional(),
+    provider: z.string().trim().min(1).max(80).optional(),
+    service: z.string().trim().min(1).max(120).optional(),
+    budgetRuleId: objectIdSchema.optional(),
+  })
+  .strict();
+
+export const costExportQuerySchema = z
+  .object({
+    format: z.enum(['csv', 'json']).default('csv'),
+    ...baseCostFilterShape,
+    startDate: utcDateFilterSchema.optional(),
+    endDate: utcDateFilterSchema.optional(),
+    search: z.string().trim().min(1).max(100).optional(),
+    sortBy: z
+      .enum([
+        'chargePeriodStart',
+        'effectiveCostMicros',
+        'billedCostMicros',
+        'serviceName',
+        'providerName',
+      ])
+      .default('chargePeriodStart'),
+    sortOrder: z.enum(['asc', 'desc']).default('desc'),
+  })
+  .strict()
+  .transform((data) => {
+    const out = { ...data };
+    if (!out.from && out.startDate) out.from = out.startDate;
+    if (!out.to && out.endDate) out.to = out.endDate;
+    delete out.startDate;
+    delete out.endDate;
+    return out;
+  })
+  .superRefine(validateDateRange);

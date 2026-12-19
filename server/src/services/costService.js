@@ -1,7 +1,39 @@
 import mongoose from 'mongoose';
 import { CostRecord } from '../models/CostRecord.js';
-import { escapeRegex } from '../utils/csvSafety.js';
+import { BudgetRule } from '../models/BudgetRule.js';
+import { escapeRegex, sanitizeCsvCell } from '../utils/csvSafety.js';
 import { microsToUsdNumber, microsToUsdString } from '../utils/money.js';
+import { getUtcMonthBounds } from '../utils/budgetCooldown.js';
+import { computeEomForecast } from '../utils/forecastMath.js';
+import { AppError } from '../utils/errors.js';
+
+export const MAX_EXPORT_ROWS = 10_000;
+
+const EXPORT_CSV_HEADERS = [
+  'ProviderName',
+  'InvoiceIssuerName',
+  'BillingAccountId',
+  'BillingAccountName',
+  'BillingCurrency',
+  'ChargeCategory',
+  'ChargeClass',
+  'ChargeFrequency',
+  'ChargePeriodStart',
+  'ChargePeriodEnd',
+  'ServiceCategory',
+  'ServiceName',
+  'RegionId',
+  'ResourceId',
+  'ResourceName',
+  'BilledCost',
+  'EffectiveCost',
+  'ContractedCost',
+  'ListCost',
+  'ConsumedQuantity',
+  'ConsumedUnit',
+  'Tags',
+  'IsSynthetic',
+];
 
 const DIMENSION_FIELD_MAP = {
   provider: '$providerName',
@@ -288,5 +320,209 @@ export async function getCostRecords(filters, { page, limit, sortBy, sortOrder, 
       total,
       totalPages: Math.max(1, Math.ceil(total / limit)),
     },
+  };
+}
+
+export async function getCostForecast({ month, provider, service, budgetRuleId } = {}) {
+  let budgetThresholdMicros = null;
+  let budgetMeta = null;
+
+  if (budgetRuleId) {
+    const rule = await BudgetRule.findById(budgetRuleId).lean();
+    if (!rule) {
+      throw new AppError(404, 'BUDGET_NOT_FOUND', `Budget rule "${budgetRuleId}" was not found`);
+    }
+    budgetThresholdMicros = rule.limitMicros;
+    budgetMeta = {
+      id: rule._id.toString(),
+      name: rule.name,
+      scopeType: rule.scopeType,
+      providerName: rule.providerName,
+      serviceName: rule.serviceName,
+    };
+  }
+
+  // Scope filter: explicit query params win; otherwise inherit budget rule scope when supplied
+  const scopeMatch = {};
+  const effectiveProvider = provider ?? (budgetMeta?.scopeType === 'provider' || budgetMeta?.scopeType === 'service' ? budgetMeta.providerName : null);
+  const effectiveService = service ?? (budgetMeta?.scopeType === 'service' ? budgetMeta.serviceName : null);
+
+  if (effectiveProvider) scopeMatch.providerName = effectiveProvider;
+  if (effectiveService) scopeMatch.serviceName = effectiveService;
+
+  let targetMonth = month || null;
+  if (!targetMonth) {
+    const latestRecord = await CostRecord.findOne(scopeMatch)
+      .sort({ chargePeriodStart: -1 })
+      .select('chargePeriodStart')
+      .lean();
+    if (latestRecord?.chargePeriodStart) {
+      targetMonth = latestRecord.chargePeriodStart.toISOString().slice(0, 7);
+    }
+  }
+
+  if (!targetMonth) {
+    return {
+      ...computeEomForecast({
+        month: null,
+        mtdMicros: 0,
+        daysElapsed: 0,
+        budgetThresholdMicros,
+      }),
+      scope: {
+        provider: effectiveProvider,
+        service: effectiveService,
+        budgetRule: budgetMeta,
+      },
+    };
+  }
+
+  const { start, endExclusive } = getUtcMonthBounds(targetMonth);
+  const monthMatch = {
+    ...scopeMatch,
+    chargePeriodStart: {
+      $gte: start,
+      $lt: endExclusive,
+    },
+  };
+
+  const [agg] = await CostRecord.aggregate([
+    { $match: monthMatch },
+    {
+      $group: {
+        _id: null,
+        mtdMicros: { $sum: '$effectiveCostMicros' },
+        maxChargeDate: { $max: '$chargePeriodStart' },
+        syntheticCount: { $sum: { $cond: ['$isSynthetic', 1, 0] } },
+      },
+    },
+  ]);
+
+  const mtdMicros = agg?.mtdMicros ?? 0;
+  const daysElapsed = agg?.maxChargeDate ? agg.maxChargeDate.getUTCDate() : 0;
+  const hasSyntheticData = (agg?.syntheticCount ?? 0) > 0;
+
+  return {
+    ...computeEomForecast({
+      month: targetMonth,
+      mtdMicros,
+      daysElapsed,
+      budgetThresholdMicros,
+    }),
+    hasSyntheticData,
+    scope: {
+      provider: effectiveProvider,
+      service: effectiveService,
+      budgetRule: budgetMeta,
+    },
+  };
+}
+
+export async function exportCostRecords(filters, { format = 'csv', sortBy = 'chargePeriodStart', sortOrder = 'desc' } = {}) {
+  const match = buildCostMatchStage(filters);
+  const sortDirection = sortOrder === 'asc' ? 1 : -1;
+
+  const docs = await CostRecord.find(match)
+    .sort({ [sortBy]: sortDirection, _id: 1 })
+    .limit(MAX_EXPORT_ROWS + 1)
+    .lean();
+
+  const truncated = docs.length > MAX_EXPORT_ROWS;
+  const slice = truncated ? docs.slice(0, MAX_EXPORT_ROWS) : docs;
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  if (format === 'json') {
+    const items = slice.map((doc) => ({
+      id: doc._id.toString(),
+      ingestBatchId: doc.ingestBatchId.toString(),
+      providerName: doc.providerName,
+      invoiceIssuerName: doc.invoiceIssuerName,
+      billingAccountId: doc.billingAccountId,
+      billingAccountName: doc.billingAccountName,
+      billingCurrency: doc.billingCurrency,
+      chargeCategory: doc.chargeCategory,
+      chargeClass: doc.chargeClass,
+      chargeFrequency: doc.chargeFrequency,
+      chargePeriodStart: doc.chargePeriodStart,
+      chargePeriodEnd: doc.chargePeriodEnd,
+      serviceCategory: doc.serviceCategory,
+      serviceName: doc.serviceName,
+      regionId: doc.regionId,
+      resourceId: doc.resourceId,
+      resourceName: doc.resourceName,
+      billedCostMicros: doc.billedCostMicros,
+      billedCostUsd: microsToUsdString(doc.billedCostMicros, 6),
+      effectiveCostMicros: doc.effectiveCostMicros,
+      effectiveCostUsd: microsToUsdString(doc.effectiveCostMicros, 6),
+      contractedCostMicros: doc.contractedCostMicros,
+      contractedCostUsd: microsToUsdString(doc.contractedCostMicros, 6),
+      listCostMicros: doc.listCostMicros,
+      listCostUsd: microsToUsdString(doc.listCostMicros, 6),
+      consumedQuantity: doc.consumedQuantity,
+      consumedUnit: doc.consumedUnit,
+      tags: doc.tags,
+      isSynthetic: doc.isSynthetic,
+      rowHash: doc.rowHash,
+    }));
+
+    return {
+      format: 'json',
+      contentType: 'application/json; charset=utf-8',
+      filename: `artha-costs-${dateStamp}.json`,
+      rowCount: items.length,
+      truncated,
+      maxRows: MAX_EXPORT_ROWS,
+      body: JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          rowCount: items.length,
+          truncated,
+          maxRows: MAX_EXPORT_ROWS,
+          items,
+        },
+        null,
+        2
+      ),
+    };
+  }
+
+  const csvLines = [EXPORT_CSV_HEADERS.join(',')];
+  for (const doc of slice) {
+    const row = [
+      doc.providerName,
+      doc.invoiceIssuerName,
+      doc.billingAccountId,
+      doc.billingAccountName,
+      doc.billingCurrency,
+      doc.chargeCategory,
+      doc.chargeClass,
+      doc.chargeFrequency,
+      doc.chargePeriodStart ? doc.chargePeriodStart.toISOString() : '',
+      doc.chargePeriodEnd ? doc.chargePeriodEnd.toISOString() : '',
+      doc.serviceCategory,
+      doc.serviceName,
+      doc.regionId,
+      doc.resourceId,
+      doc.resourceName,
+      microsToUsdString(doc.billedCostMicros, 6),
+      microsToUsdString(doc.effectiveCostMicros, 6),
+      microsToUsdString(doc.contractedCostMicros, 6),
+      microsToUsdString(doc.listCostMicros, 6),
+      doc.consumedQuantity ?? '',
+      doc.consumedUnit,
+      JSON.stringify(doc.tags || {}),
+      doc.isSynthetic ? 'true' : 'false',
+    ];
+    csvLines.push(row.map(sanitizeCsvCell).join(','));
+  }
+
+  return {
+    format: 'csv',
+    contentType: 'text/csv; charset=utf-8',
+    filename: `artha-costs-${dateStamp}.csv`,
+    rowCount: slice.length,
+    truncated,
+    maxRows: MAX_EXPORT_ROWS,
+    body: `${csvLines.join('\n')}\n`,
   };
 }
