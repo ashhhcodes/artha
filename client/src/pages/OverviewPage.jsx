@@ -165,6 +165,17 @@ export function OverviewPage() {
     [filters.from, filters.to, filters.provider]
   );
 
+  const forecastQuery = useApiQuery(
+    ({ signal }) =>
+      arthaApi.getCostForecast(
+        {
+          provider: filters.provider || undefined,
+        },
+        { signal }
+      ),
+    [filters.provider]
+  );
+
   useEffect(() => {
     if (!filters.provider && summaryQuery.data?.providers?.length) {
       setKnownProviders(summaryQuery.data.providers);
@@ -178,6 +189,7 @@ export function OverviewPage() {
     openAnomaliesQuery.refetch();
     openAlertsQuery.refetch();
     recentAnomaliesQuery.refetch();
+    forecastQuery.refetch();
     refreshGlobalMeta();
   };
 
@@ -457,6 +469,56 @@ export function OverviewPage() {
           </div>
         </button>
       </section>
+
+      {/* EOM Linear Run-Rate Forecast Strip */}
+      {forecastQuery.data && forecastQuery.data.month && (
+        <section className="bg-white border border-[#E2E8F0] rounded-md px-4 py-3 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                EOM Run-Rate Forecast
+              </span>
+              <span className="mono-tabular text-[11px] text-[#475569] bg-[#F1F5F9] border border-[#E2E8F0] px-1.5 py-0.5 rounded">
+                {forecastQuery.data.month} UTC
+              </span>
+              {forecastQuery.data.isPartialMonth && (
+                <StatusBadge
+                  tone="warning"
+                  label={`Partial month (${forecastQuery.data.daysElapsed}/${forecastQuery.data.daysInMonth}d)`}
+                />
+              )}
+              {filters.provider && (
+                <StatusBadge tone="neutral" label={filters.provider} />
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
+              <div>
+                <span className="text-[#64748B] mr-1.5">MTD:</span>
+                <MetricCell className="font-semibold text-[#0F172A]">
+                  {formatMicrosUsd(forecastQuery.data.mtdMicros)}
+                </MetricCell>
+              </div>
+              <div>
+                <span className="text-[#64748B] mr-1.5">Daily Avg:</span>
+                <MetricCell className="font-semibold text-[#0F172A]">
+                  {formatMicrosUsd(forecastQuery.data.dailyAvgMicros)}/d
+                </MetricCell>
+              </div>
+              <div>
+                <span className="text-[#64748B] mr-1.5">Projected EOM:</span>
+                <MetricCell className="font-semibold text-[#0F766E]">
+                  {formatMicrosUsd(forecastQuery.data.projectedEomMicros)}
+                </MetricCell>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#64748B] leading-4">
+            {forecastQuery.data.disclaimer}
+          </p>
+        </section>
+      )}
 
       {/* Primary Chart: Daily Effective Spend (UTC) */}
       <section className="bg-white border border-[#E2E8F0] rounded-md">

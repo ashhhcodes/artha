@@ -1,8 +1,15 @@
 export const DEFAULT_ANOMALY_SCAN_CONFIG = {
+  detector: 'classic_zscore',
   windowDays: 7,
   zThreshold: 3.0,
+  madThreshold: 3.5,
   minDollarDeltaUsd: 10,
 };
+
+export const ANOMALY_DETECTORS = [
+  { value: 'classic_zscore', label: 'Classic Z-Score', defaultThreshold: 3.0 },
+  { value: 'modified_zscore_mad', label: 'Modified Z-Score (MAD)', defaultThreshold: 3.5 },
+];
 
 export const PROVIDER_COLORS = {
   AWS: '#0F766E',

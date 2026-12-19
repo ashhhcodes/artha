@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpDown, RotateCcw, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, RotateCcw, Search } from 'lucide-react';
 import { arthaApi } from '../api/arthaApi.js';
 import { useApiQuery } from '../hooks/useApiQuery.js';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
@@ -44,6 +44,9 @@ export function LedgerPage() {
   });
 
   const [selectedRecord, setSelectedRecord] = useState(null);
+  const [exportingFormat, setExportingFormat] = useState(null);
+  const [exportNotice, setExportNotice] = useState(null);
+  const [exportError, setExportError] = useState(null);
 
   useEffect(() => {
     const paramBatch = searchParams.get('batchId') || '';
@@ -109,6 +112,46 @@ export function LedgerPage() {
       batchId: '',
       page: 1,
     }));
+  };
+
+  const handleExport = async (format) => {
+    setExportingFormat(format);
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const exportParams = {
+        format,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+      };
+      if (filters.from) exportParams.from = filters.from;
+      if (filters.to) exportParams.to = filters.to;
+      if (filters.provider) exportParams.provider = filters.provider;
+      if (filters.service) exportParams.service = filters.service;
+      if (filters.chargeCategory) exportParams.chargeCategory = filters.chargeCategory;
+      if (filters.batchId) exportParams.batchId = filters.batchId;
+      if (debouncedSearch) exportParams.search = debouncedSearch;
+
+      const { blob, filename, truncated, rowCount } = await arthaApi.exportCosts(exportParams);
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+
+      setExportNotice(
+        truncated
+          ? `Exported ${formatInteger(rowCount)} rows to ${filename} (truncated at 10,000 row cap).`
+          : `Exported ${formatInteger(rowCount)} rows to ${filename}.`
+      );
+    } catch (err) {
+      setExportError(err);
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
   const items = recordsQuery.data?.items || [];
@@ -253,7 +296,36 @@ export function LedgerPage() {
               Reset
             </button>
           )}
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            <button
+              type="button"
+              disabled={Boolean(exportingFormat)}
+              onClick={() => handleExport('csv')}
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] rounded hover:bg-[#F1F5F9] disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0F766E]" strokeWidth={1.5} />
+              {exportingFormat === 'csv' ? 'Exporting...' : 'Export CSV'}
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(exportingFormat)}
+              onClick={() => handleExport('json')}
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] rounded hover:bg-[#F1F5F9] disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5 text-[#475569]" strokeWidth={1.5} />
+              {exportingFormat === 'json' ? 'Exporting...' : 'Export JSON'}
+            </button>
+          </div>
         </div>
+
+        {exportError && <ErrorBanner error={exportError} />}
+
+        {exportNotice && (
+          <div className="text-[11px] text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] rounded px-3 py-1.5 mono-tabular">
+            {exportNotice}
+          </div>
+        )}
 
         {filters.batchId && (
           <div className="text-[11px] text-[#475569] flex items-center gap-2">

@@ -13,7 +13,7 @@ import {
 import { ChevronDown, ChevronRight, Play, RotateCcw } from 'lucide-react';
 import { arthaApi } from '../api/arthaApi.js';
 import { useApiQuery } from '../hooks/useApiQuery.js';
-import { DEFAULT_ANOMALY_SCAN_CONFIG } from '../utils/constants.js';
+import { ANOMALY_DETECTORS, DEFAULT_ANOMALY_SCAN_CONFIG } from '../utils/constants.js';
 import {
   formatInteger,
   formatMicrosSignedDelta,
@@ -32,6 +32,7 @@ export function AnomaliesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { refreshGlobalMeta } = useOutletContext();
 
+  const [detector, setDetector] = useState(DEFAULT_ANOMALY_SCAN_CONFIG.detector);
   const [scanForm, setScanForm] = useState({
     windowDays: String(DEFAULT_ANOMALY_SCAN_CONFIG.windowDays),
     zThreshold: String(DEFAULT_ANOMALY_SCAN_CONFIG.zThreshold),
@@ -41,6 +42,29 @@ export function AnomaliesPage() {
   const [scanError, setScanError] = useState(null);
   const [lastScanResult, setLastScanResult] = useState(null);
   const [suppressedOpen, setSuppressedOpen] = useState(false);
+
+  const isMad = detector === 'modified_zscore_mad';
+
+  const handleDetectorChange = (nextDetector) => {
+    if (nextDetector === detector) return;
+    setDetector(nextDetector);
+    setSelectedAnomaly(null);
+    setLastScanResult(null);
+    setSuppressedOpen(false);
+    setScanError(null);
+    setScanForm((s) => ({
+      ...s,
+      zThreshold: String(
+        nextDetector === 'modified_zscore_mad'
+          ? DEFAULT_ANOMALY_SCAN_CONFIG.madThreshold
+          : DEFAULT_ANOMALY_SCAN_CONFIG.zThreshold
+      ),
+    }));
+    setFilters((f) => ({ ...f, page: 1 }));
+    if (searchParams.has('selected')) {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const [filters, setFilters] = useState({
     status: '',
@@ -60,6 +84,7 @@ export function AnomaliesPage() {
 
   const queryParams = useMemo(() => {
     const out = {
+      detector,
       page: filters.page,
       limit: filters.limit,
       sortBy: filters.sortBy,
@@ -70,7 +95,7 @@ export function AnomaliesPage() {
     if (filters.provider) out.provider = filters.provider;
     if (filters.service) out.service = filters.service;
     return out;
-  }, [filters]);
+  }, [detector, filters]);
 
   const anomaliesQuery = useApiQuery(
     ({ signal }) => arthaApi.listAnomalies(queryParams, { signal }),
@@ -122,6 +147,7 @@ export function AnomaliesPage() {
     setScanError(null);
     try {
       const payload = {
+        detector,
         windowDays: Number(scanForm.windowDays),
         zThreshold: Number(scanForm.zThreshold),
         minDollarDeltaUsd: Number(scanForm.minDollarDeltaUsd),
@@ -165,11 +191,14 @@ export function AnomaliesPage() {
   const knownProviders = summaryQuery.data?.providers || [];
   const knownServices = summaryQuery.data?.services || [];
 
+  const selectedIsMad = selectedAnomaly?.detector === 'modified_zscore_mad';
   const comparisonData = selectedAnomaly
     ? [
         {
-          label: 'Baseline Mean',
-          usd: selectedAnomaly.baselineMeanUsd,
+          label: selectedIsMad ? 'Baseline Median' : 'Baseline Mean',
+          usd: selectedIsMad
+            ? selectedAnomaly.baselineMedianUsd
+            : selectedAnomaly.baselineMeanUsd,
           fill: '#64748B',
         },
         {
@@ -182,8 +211,34 @@ export function AnomaliesPage() {
 
   return (
     <div className="space-y-4">
-      {/* Scan Controls Bar */}
+      {/* Detector Switcher + Scan Controls Bar */}
       <section className="bg-white border border-[#E2E8F0] rounded-md px-4 py-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
+          <div className="inline-flex border border-[#E2E8F0] rounded overflow-hidden">
+            {ANOMALY_DETECTORS.map((d, idx) => (
+              <button
+                key={d.value}
+                type="button"
+                onClick={() => handleDetectorChange(d.value)}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+                  idx > 0 ? 'border-l border-[#E2E8F0]' : ''
+                } ${
+                  detector === d.value
+                    ? 'bg-[#0F766E] text-white'
+                    : 'bg-white text-[#475569] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <span className="mono-tabular text-[11px] text-[#64748B]">
+            {isMad
+              ? 'Formula: M = 0.6745 * (x - median) / MAD'
+              : 'Formula: Z = (x - mean) / stdDev(n-1)'}
+          </span>
+        </div>
+
         <form onSubmit={handleRunScan} className="flex flex-wrap items-end gap-3">
           <div>
             <label className="block text-[11px] font-medium text-[#64748B] mb-1">
@@ -201,16 +256,16 @@ export function AnomaliesPage() {
           </div>
           <div>
             <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-              Z-Threshold (1.5–6.0)
+              {isMad ? 'Mod Z Threshold (1.5–10.0)' : 'Z-Threshold (1.5–10.0)'}
             </label>
             <input
               type="number"
               min={1.5}
-              max={6.0}
+              max={10.0}
               step={0.1}
               value={scanForm.zThreshold}
               onChange={(e) => setScanForm((s) => ({ ...s, zThreshold: e.target.value }))}
-              className="h-8 w-28 px-2 text-xs bg-white border border-[#E2E8F0] rounded mono-tabular focus:outline-none focus:border-[#0F766E]"
+              className="h-8 w-36 px-2 text-xs bg-white border border-[#E2E8F0] rounded mono-tabular focus:outline-none focus:border-[#0F766E]"
             />
           </div>
           <div>
@@ -235,14 +290,18 @@ export function AnomaliesPage() {
             className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" strokeWidth={1.5} />
-            {scanning ? 'Scanning...' : 'Run Scan'}
+            {scanning ? 'Scanning...' : `Run ${isMad ? 'MAD' : 'Classic'} Scan`}
           </button>
           <button
             type="button"
             onClick={() =>
               setScanForm({
                 windowDays: String(DEFAULT_ANOMALY_SCAN_CONFIG.windowDays),
-                zThreshold: String(DEFAULT_ANOMALY_SCAN_CONFIG.zThreshold),
+                zThreshold: String(
+                  isMad
+                    ? DEFAULT_ANOMALY_SCAN_CONFIG.madThreshold
+                    : DEFAULT_ANOMALY_SCAN_CONFIG.zThreshold
+                ),
                 minDollarDeltaUsd: String(DEFAULT_ANOMALY_SCAN_CONFIG.minDollarDeltaUsd),
               })
             }
@@ -254,8 +313,9 @@ export function AnomaliesPage() {
         </form>
 
         <p className="text-[11px] text-[#64748B]">
-          Rolling sample Z-score (n-1) with trailing window and minimum dollar-delta floor.
-          Sustained multi-day spikes can inflate trailing stdDev (masking effect).
+          {isMad
+            ? 'Iglewicz & Hoaglin (1993) Modified Z-Score using trailing median and MAD (> 3.5 default) with minimum dollar-delta floor. Resistant to multi-day spike masking.'
+            : 'Rolling sample Z-score (n-1) with trailing window (>= 3.0 default) and minimum dollar-delta floor. Sustained multi-day spikes can inflate trailing stdDev (masking effect).'}
         </p>
 
         {scanError && <ErrorBanner error={scanError} />}
@@ -405,9 +465,15 @@ export function AnomaliesPage() {
                     <th className="text-left font-medium px-3 py-2.5">Service</th>
                     <th className="text-left font-medium px-3 py-2.5">Provider</th>
                     <th className="text-right font-medium px-3 py-2.5">Observed</th>
-                    <th className="text-right font-medium px-3 py-2.5">Baseline Mean</th>
-                    <th className="text-right font-medium px-3 py-2.5">Std Dev</th>
-                    <th className="text-right font-medium px-3 py-2.5">Z-Score</th>
+                    <th className="text-right font-medium px-3 py-2.5">
+                      {isMad ? 'Baseline Median' : 'Baseline Mean'}
+                    </th>
+                    <th className="text-right font-medium px-3 py-2.5">
+                      {isMad ? 'MAD' : 'Std Dev'}
+                    </th>
+                    <th className="text-right font-medium px-3 py-2.5">
+                      {isMad ? 'Mod Z' : 'Z-Score'}
+                    </th>
                     <th className="text-right font-medium px-3 py-2.5">Delta</th>
                     <th className="text-left font-medium px-3 py-2.5">Severity</th>
                     <th className="text-left font-medium px-4 py-2.5">Status</th>
@@ -434,12 +500,16 @@ export function AnomaliesPage() {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <MetricCell className="text-[#475569]">
-                          {formatMicrosUsd(item.baselineMeanMicros)}
+                          {formatMicrosUsd(
+                            isMad ? item.baselineMedianMicros : item.baselineMeanMicros
+                          )}
                         </MetricCell>
                       </td>
                       <td className="px-3 py-2 text-right">
                         <MetricCell className="text-[#475569]">
-                          {formatMicrosUsd(item.baselineStdDevMicros)}
+                          {formatMicrosUsd(
+                            isMad ? item.baselineMadMicros : item.baselineStdDevMicros
+                          )}
                         </MetricCell>
                       </td>
                       <td className="px-3 py-2 text-right">
@@ -524,8 +594,12 @@ export function AnomaliesPage() {
                       <th className="text-left font-medium px-4 py-2">Date</th>
                       <th className="text-left font-medium px-3 py-2">Service</th>
                       <th className="text-right font-medium px-3 py-2">Observed</th>
-                      <th className="text-right font-medium px-3 py-2">Baseline Mean</th>
-                      <th className="text-right font-medium px-3 py-2">Z-Score</th>
+                      <th className="text-right font-medium px-3 py-2">
+                        {isMad ? 'Baseline Median' : 'Baseline Mean'}
+                      </th>
+                      <th className="text-right font-medium px-3 py-2">
+                        {isMad ? 'Mod Z' : 'Z-Score'}
+                      </th>
                       <th className="text-right font-medium px-4 py-2">Dollar Delta</th>
                     </tr>
                   </thead>
@@ -544,7 +618,10 @@ export function AnomaliesPage() {
                         </td>
                         <td className="px-3 py-1.5 text-right">
                           <MetricCell className="text-[#475569]">
-                            {formatMicrosUsd(s.baselineMeanMicros, 4)}
+                            {formatMicrosUsd(
+                              isMad ? s.baselineMedianMicros : s.baselineMeanMicros,
+                              4
+                            )}
                           </MetricCell>
                         </td>
                         <td className="px-3 py-1.5 text-right">
@@ -596,7 +673,7 @@ export function AnomaliesPage() {
             <div className="border border-[#E2E8F0] rounded p-3 bg-white">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-[#0F172A]">
-                  Baseline Mean vs. Observed Spend
+                  {selectedIsMad ? 'Baseline Median' : 'Baseline Mean'} vs. Observed Spend
                 </span>
                 <MetricCell className="text-xs font-semibold text-[#B91C1C]">
                   {formatMicrosSignedDelta(selectedAnomaly.deltaMicros)}
@@ -652,15 +729,33 @@ export function AnomaliesPage() {
                   </dd>
                 </div>
                 <div className="border border-[#E2E8F0] rounded p-2.5 bg-[#F8FAFC]">
-                  <dt className="text-[11px] text-[#64748B]">Baseline Mean</dt>
+                  <dt className="text-[11px] text-[#64748B]">
+                    {selectedIsMad ? 'Baseline Median' : 'Baseline Mean'}
+                  </dt>
                   <dd className="mt-0.5 font-semibold text-[#0F172A]">
-                    <MetricCell>{formatMicrosUsd(selectedAnomaly.baselineMeanMicros, 6)}</MetricCell>
+                    <MetricCell>
+                      {formatMicrosUsd(
+                        selectedIsMad
+                          ? selectedAnomaly.baselineMedianMicros
+                          : selectedAnomaly.baselineMeanMicros,
+                        6
+                      )}
+                    </MetricCell>
                   </dd>
                 </div>
                 <div className="border border-[#E2E8F0] rounded p-2.5 bg-[#F8FAFC]">
-                  <dt className="text-[11px] text-[#64748B]">Sample Std Dev (n-1)</dt>
+                  <dt className="text-[11px] text-[#64748B]">
+                    {selectedIsMad ? 'MAD (Median Abs Dev)' : 'Sample Std Dev (n-1)'}
+                  </dt>
                   <dd className="mt-0.5 font-semibold text-[#0F172A]">
-                    <MetricCell>{formatMicrosUsd(selectedAnomaly.baselineStdDevMicros, 6)}</MetricCell>
+                    <MetricCell>
+                      {formatMicrosUsd(
+                        selectedIsMad
+                          ? selectedAnomaly.baselineMadMicros
+                          : selectedAnomaly.baselineStdDevMicros,
+                        6
+                      )}
+                    </MetricCell>
                   </dd>
                 </div>
                 <div className="border border-[#E2E8F0] rounded p-2.5 bg-[#F8FAFC]">
@@ -670,7 +765,9 @@ export function AnomaliesPage() {
                   </dd>
                 </div>
                 <div className="border border-[#E2E8F0] rounded p-2.5 bg-[#F8FAFC]">
-                  <dt className="text-[11px] text-[#64748B]">Z-Score</dt>
+                  <dt className="text-[11px] text-[#64748B]">
+                    {selectedIsMad ? 'Modified Z-Score' : 'Z-Score'}
+                  </dt>
                   <dd className="mt-0.5 font-semibold text-[#B91C1C]">
                     <MetricCell>
                       {selectedAnomaly.zScore !== null ? selectedAnomaly.zScore.toFixed(4) : 'Flat baseline step'}
