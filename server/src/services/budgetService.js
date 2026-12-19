@@ -229,7 +229,7 @@ async function applyCooldownUpdate({
         isSynthetic,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
 
   return {
@@ -478,7 +478,7 @@ export async function updateAlertStatus(id, { status }) {
   const doc = await AlertEvent.findByIdAndUpdate(
     id,
     { $set: { status } },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   )
     .populate('budgetRuleId', 'name scopeType providerName serviceName')
     .lean();
